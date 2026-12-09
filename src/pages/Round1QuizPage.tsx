@@ -185,8 +185,16 @@ export const Round1QuizPage: React.FC = () => {
   }, [attempt, isEnded, questions, r1Timer.startedAt, globalEventState.round1StartedAt]);
 
   const currentQuestion = questions[currentIndex] ?? null;
+  const currentAnswerVal =
+    currentQuestion && attempt ? attempt.answersSnapshot[currentQuestion.id] : undefined;
+  const hasCurrentAnswer = Boolean(currentAnswerVal);
+  const isPickedOption =
+    currentAnswerVal === 'A' ||
+    currentAnswerVal === 'B' ||
+    currentAnswerVal === 'C' ||
+    currentAnswerVal === 'D';
 
-  // Per-question countdown loop (Weground style: resets cleanly for every question)
+  // Per-question countdown loop (stops immediately once answered, resets cleanly on every new question)
   useEffect(() => {
     if (!isActive || !attempt || attempt.completed || !currentQuestion || isEnded) {
       return;
@@ -199,6 +207,11 @@ export const Round1QuizPage: React.FC = () => {
       questionDeadlineRef.current = Date.now() + perQuestionSec * 1000;
       setSecondsLeft(perQuestionSec);
       setAdvancingNote(null);
+    }
+
+    // Discard remaining timer as soon as participant answers or question times out
+    if (hasCurrentAnswer) {
+      return;
     }
 
     if (isPaused) {
@@ -230,16 +243,74 @@ export const Round1QuizPage: React.FC = () => {
     isEnded,
     attempt?.completed,
     currentQuestion?.id,
+    hasCurrentAnswer,
     perQuestionSec,
   ]);
 
-  // Automatic action & advance when per-question timer reaches 0
+  // Case 1: User answered before timer ends -> show feedback for 2.5s then auto-advance (discard remaining timer)
+  useEffect(() => {
+    if (
+      !isActive ||
+      isEnded ||
+      !currentQuestion ||
+      !isPickedOption ||
+      latestAttemptRef.current?.completed
+    ) {
+      return;
+    }
+
+    timeoutHandledForIdRef.current = currentQuestion.id;
+    setAdvancingNote(
+      currentIndex < questions.length - 1
+        ? 'Next question in 2.5s...'
+        : 'Submitting quiz in 2.5s...'
+    );
+
+    const targetQuestionId = currentQuestion.id;
+    const timerId = window.setTimeout(async () => {
+      if (activeQuestionKeyRef.current !== targetQuestionId) return;
+      const workingAttempt = latestAttemptRef.current;
+      if (!workingAttempt || workingAttempt.completed) return;
+
+      if (currentIndex < questions.length - 1) {
+        soundEngine.playClick();
+        setAdvancingNote(null);
+        setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1));
+      } else {
+        autoSubmittedRef.current = true;
+        const startRef =
+          r1Timer.startedAt ?? globalEventState.round1StartedAt ?? workingAttempt.startedAt;
+        const elapsedSec = Math.max(1, Math.round((Date.now() - startRef) / 1000));
+        try {
+          const done = await submitQuizAttempt(workingAttempt, questions, elapsedSec);
+          setAttempt(done);
+          soundEngine.playHeistSubmit();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
+        }
+      }
+    }, 2500);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    isPickedOption,
+    currentQuestion?.id,
+    currentIndex,
+    questions,
+    isActive,
+    isEnded,
+    r1Timer.startedAt,
+    globalEventState.round1StartedAt,
+  ]);
+
+  // Case 2: Timer reaches 0 before user answers -> mark NOT_ANSWERED & auto-advance with fresh timer
   useEffect(() => {
     if (
       !isActive ||
       isPaused ||
       isEnded ||
       !currentQuestion ||
+      hasCurrentAnswer ||
       !latestAttemptRef.current ||
       latestAttemptRef.current.completed
     ) {
@@ -255,30 +326,21 @@ export const Round1QuizPage: React.FC = () => {
       let workingAttempt = latestAttemptRef.current;
       if (!workingAttempt || workingAttempt.completed) return;
 
-      const existingVal = workingAttempt.answersSnapshot[currentQuestion.id];
-      if (!existingVal) {
-        setAdvancingNote('Time is up — Marked as Not Answered...');
-        try {
-          workingAttempt = await markQuestionNotAnswered(
-            workingAttempt,
-            currentQuestion,
-            questions
-          );
-          if (!cancelled) {
-            setAttempt(workingAttempt);
-            latestAttemptRef.current = workingAttempt;
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : 'Failed to record question timeout.');
-          }
-        }
-      } else {
-        setAdvancingNote(
-          currentIndex < questions.length - 1
-            ? 'Loading next question...'
-            : 'Submitting Round 1 quiz...'
+      setAdvancingNote('Time is up — Marked as Not Answered...');
+      try {
+        workingAttempt = await markQuestionNotAnswered(
+          workingAttempt,
+          currentQuestion,
+          questions
         );
+        if (!cancelled) {
+          setAttempt(workingAttempt);
+          latestAttemptRef.current = workingAttempt;
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to record question timeout.');
+        }
       }
 
       // Brief 450ms visual beat at 0 before moving cleanly to next question or submitting
@@ -315,6 +377,7 @@ export const Round1QuizPage: React.FC = () => {
     };
   }, [
     secondsLeft,
+    hasCurrentAnswer,
     isActive,
     isPaused,
     isEnded,
@@ -687,7 +750,7 @@ export const Round1QuizPage: React.FC = () => {
                           Question {currentIndex + 1} of {questions.length}
                         </span>
                         <span className="text-xs font-mono-tech text-white/60">
-                          +{currentQuestion.points} pt • Auto-advances at 0
+                          +{currentQuestion.points} pt • Auto-advances on answer or 0s
                         </span>
                       </div>
 
@@ -730,7 +793,7 @@ export const Round1QuizPage: React.FC = () => {
                         {savingOption
                           ? 'Saving Answer to Supabase...'
                           : isOptionPicked
-                            ? 'Answer Saved • Locked Until Timer Ends'
+                            ? 'Answer Saved • Advancing to Next Question...'
                             : isTimedOutNotAnswered
                               ? 'Time Up • Marked Not Answered'
                               : 'Select One Option Before Timer Reaches 0'}
@@ -841,8 +904,8 @@ export const Round1QuizPage: React.FC = () => {
                           {advancingNote
                             ? advancingNote
                             : currentIndex < questions.length - 1
-                              ? `Next question in ${secondsLeft}s`
-                              : `Submitting in ${secondsLeft}s`}
+                              ? 'Next question in 2.5s...'
+                              : 'Submitting quiz in 2.5s...'}
                         </span>
                       </div>
                     )}
@@ -858,7 +921,7 @@ export const Round1QuizPage: React.FC = () => {
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs font-mono-tech text-white/55">
                       <span className="inline-flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5 text-[#ff2a85]" />
-                        No Skipping • No Backtracking • Auto-advances at 0s
+                        No Skipping • No Backtracking • Fresh Timer Per Question
                       </span>
                       <div className="flex items-center gap-3">
                         <span className="text-emerald-300">✓ {breakdown.correct}</span>
