@@ -36,6 +36,31 @@ function formatDurationSec(sec: number): string {
   return `${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`;
 }
 
+/** Deterministic per-team PRNG (FNV-1a + Mulberry32) so each user gets a unique shuffled order that survives refresh. */
+function shuffleQuestionsForTeam(list: QuizQuestion[], seedKey: string): QuizQuestion[] {
+  if (list.length <= 1) return list;
+  let h = 2166136261;
+  for (let i = 0; i < seedKey.length; i++) {
+    h ^= seedKey.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let state = h >>> 0;
+  const nextRand = () => {
+    state += 0x6d2b79f5;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export const Round1QuizPage: React.FC = () => {
   const {
     team,
@@ -48,7 +73,7 @@ export const Round1QuizPage: React.FC = () => {
   } = useGame();
   const navigate = useNavigate();
 
-  const [questions, setQuestions] = useState<QuizQuestion[]>([]);
+  const [rawQuestions, setRawQuestions] = useState<QuizQuestion[]>([]);
   const [questionsLoaded, setQuestionsLoaded] = useState(false);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -58,6 +83,11 @@ export const Round1QuizPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const autoSubmittedRef = useRef(false);
   const resumedIndexRef = useRef(false);
+
+  const questions = useMemo(
+    () => shuffleQuestionsForTeam(rawQuestions, team?.id ?? 'default'),
+    [rawQuestions, team?.id]
+  );
 
   const r1Timer = roundTimers.round1;
   const countdown = useServerRoundCountdown(r1Timer);
@@ -81,7 +111,7 @@ export const Round1QuizPage: React.FC = () => {
   useEffect(() => {
     const unsub = subscribeQuizQuestions((list) => {
       const limit = roundSettings.round1.totalQuestions || 30;
-      setQuestions(list.slice(0, limit));
+      setRawQuestions(list.slice(0, limit));
       setQuestionsLoaded(true);
     });
     return () => unsub();
