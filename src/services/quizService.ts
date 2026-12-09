@@ -5,6 +5,7 @@ import type {
   QuizAttempt,
   QuizOptionKey,
   QuizQuestion,
+  QuizSnapshotValue,
   TeamDocument,
 } from '../types/game';
 
@@ -32,7 +33,7 @@ interface QuizAttemptRow {
   submitted_at: number | null;
   time_taken_sec: number;
   completed: boolean;
-  answers_snapshot: Record<string, QuizOptionKey>;
+  answers_snapshot: Record<string, QuizSnapshotValue>;
 }
 
 interface QuizAnswerRow {
@@ -63,7 +64,7 @@ function mapQuestionRow(row: QuizQuestionRow): QuizQuestion {
     optionC: row.option_c,
     optionD: row.option_d,
     correctOption: row.correct_option,
-    points: Number(row.points ?? 1),
+    points: Number(row.points ?? 100),
     createdAt: Number(row.created_at ?? Date.now()),
   };
 }
@@ -220,7 +221,7 @@ export interface QuizQuestionInput {
 
 export async function addQuizQuestion(input: QuizQuestionInput): Promise<QuizQuestion> {
   const createdAt = Date.now();
-  const points = input.points ?? 1;
+  const points = input.points ?? 100;
 
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
@@ -264,7 +265,7 @@ export async function updateQuizQuestion(
   id: string,
   input: QuizQuestionInput
 ): Promise<QuizQuestion> {
-  const points = input.points ?? 1;
+  const points = input.points ?? 100;
 
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
@@ -353,13 +354,13 @@ export async function seedDefaultQuizQuestions(): Promise<number> {
 // ---------------------------------------------------------------------------
 
 export function computeQuizScore(
-  answers: Record<string, QuizOptionKey>,
+  answers: Record<string, QuizSnapshotValue>,
   questions: QuizQuestion[]
 ): number {
   let score = 0;
   for (const q of questions) {
     if (answers[q.id] === q.correctOption) {
-      score += q.points || 1;
+      score += q.points || 100;
     }
   }
   return score;
@@ -489,7 +490,7 @@ export async function saveQuizAnswer(
     throw new Error('Quiz already submitted. Editing is locked.');
   }
 
-  const nextSnapshot: Record<string, QuizOptionKey> = {
+  const nextSnapshot: Record<string, QuizSnapshotValue> = {
     ...attempt.answersSnapshot,
     [question.id]: selectedOption,
   };
@@ -542,6 +543,49 @@ export async function saveQuizAnswer(
   if (idx >= 0) answers[idx] = record;
   else answers.push(record);
   writeLocalAnswers(answers);
+
+  const attempts = readLocalAttempts();
+  const nextAttempt: QuizAttempt = {
+    ...attempt,
+    answersSnapshot: nextSnapshot,
+    score: nextScore,
+    totalQuestions: allQuestions.length,
+  };
+  attempts[attempt.id] = nextAttempt;
+  writeLocalAttempts(attempts);
+  return nextAttempt;
+}
+
+export async function markQuestionNotAnswered(
+  attempt: QuizAttempt,
+  question: QuizQuestion,
+  allQuestions: QuizQuestion[]
+): Promise<QuizAttempt> {
+  if (attempt.completed || attempt.answersSnapshot[question.id]) {
+    return attempt;
+  }
+
+  const nextSnapshot: Record<string, QuizSnapshotValue> = {
+    ...attempt.answersSnapshot,
+    [question.id]: 'NOT_ANSWERED',
+  };
+  const nextScore = computeQuizScore(nextSnapshot, allQuestions);
+
+  if (isSupabaseConfigured && supabase) {
+    const { data: updatedRow, error } = await supabase
+      .from('quiz_attempts')
+      .update({
+        answers_snapshot: nextSnapshot,
+        score: nextScore,
+        total_questions: allQuestions.length,
+      })
+      .eq('id', attempt.id)
+      .eq('completed', false)
+      .select()
+      .single<QuizAttemptRow>();
+    if (error) throw new Error(error.message);
+    return mapAttemptRow(updatedRow);
+  }
 
   const attempts = readLocalAttempts();
   const nextAttempt: QuizAttempt = {
@@ -682,6 +726,19 @@ export async function deleteQuizAttempt(attemptId: string): Promise<void> {
     delete attempts[attemptId];
     writeLocalAttempts(attempts);
   }
+}
+
+export async function setAllQuestionsPoints(points = 100): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase
+      .from('quiz_questions')
+      .update({ points })
+      .neq('id', '00000000-0000-0000-0000-000000000000');
+    if (error) throw new Error(error.message);
+    return;
+  }
+  const list = readLocalQuestions().map((q) => ({ ...q, points }));
+  writeLocalQuestions(list);
 }
 
 export async function clearAllQuizAttempts(): Promise<void> {

@@ -32,6 +32,7 @@ interface AdminSettingsTabProps {
 }
 
 const PRESET_MINUTES = [15, 30, 45, 60];
+const PER_QUESTION_PRESETS = [30, 45, 60, 90, 120];
 
 export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   roundSettings,
@@ -71,7 +72,11 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
       );
       onSettingsUpdated({ ...roundSettings, [saved.id]: saved });
       onTimersUpdated({ ...roundTimers, [target.id]: updatedTimer });
-      setSavedMsg(`${saved.title} timer (${target.durationMinutes} min) & settings saved!`);
+      setSavedMsg(
+        saved.id === 'round1'
+          ? `${saved.title} saved! Per-question timer set to ${saved.perQuestionSeconds ?? 60}s per question.`
+          : `${saved.title} timer (${target.durationMinutes} min) & settings saved!`
+      );
       soundEngine.playClick();
     } catch (err) {
       soundEngine.playError();
@@ -149,65 +154,70 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
 
     return (
       <div className="space-y-4">
-        {/* Preset Buttons + Custom Input */}
-        <div>
-          <label className="block text-xs uppercase text-white/65 mb-2">
-            Timer Duration Presets & Custom (Minutes)
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            {PRESET_MINUTES.map((mins) => {
-              const selected = setting.durationMinutes === mins;
-              return (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setSetting({ ...setting, durationMinutes: mins });
-                  }}
-                  className={`px-3.5 py-2 rounded-xl border text-xs font-mono-tech font-bold transition cursor-pointer ${
-                    selected
-                      ? accentCyan
-                        ? 'bg-[#00f5d4] text-[#050914] border-white shadow-[0_0_16px_rgba(0,245,212,0.45)]'
-                        : 'bg-gradient-to-r from-[#ff2a85] to-[#ff7b00] text-white border-white shadow-[0_0_16px_rgba(255,42,133,0.45)]'
-                      : 'bg-black/45 border-white/15 text-white/75 hover:bg-white/10'
-                  }`}
-                >
-                  {mins}m
-                </button>
-              );
-            })}
-            <div className="flex items-center gap-1.5 ml-auto">
-              <span className="text-[11px] font-mono-tech text-white/55">Custom:</span>
-              <input
-                type="number"
-                min={1}
-                max={240}
-                value={setting.durationMinutes}
-                onChange={(e) =>
-                  setSetting({
-                    ...setting,
-                    durationMinutes: Math.max(1, Number(e.target.value) || 15),
-                  })
-                }
-                className="w-20 px-3 py-2 rounded-xl bg-black/55 border border-white/20 text-white font-mono-tech text-sm"
-              />
+        {/* Preset Buttons + Custom Input (Round 2 Overall Heist Timer only) */}
+        {roundName === 'round2' && (
+          <div>
+            <label className="block text-xs uppercase text-white/65 mb-2">
+              Timer Duration Presets & Custom (Minutes)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {PRESET_MINUTES.map((mins) => {
+                const selected = setting.durationMinutes === mins;
+                return (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSetting({ ...setting, durationMinutes: mins });
+                    }}
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-mono-tech font-bold transition cursor-pointer ${
+                      selected
+                        ? 'bg-gradient-to-r from-[#ff2a85] to-[#ff7b00] text-white border-white shadow-[0_0_16px_rgba(255,42,133,0.45)]'
+                        : 'bg-black/45 border-white/15 text-white/75 hover:bg-white/10'
+                    }`}
+                  >
+                    {mins}m
+                  </button>
+                );
+              })}
+              <div className="flex items-center gap-1.5 ml-auto">
+                <span className="text-[11px] font-mono-tech text-white/55">Custom:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={240}
+                  value={setting.durationMinutes}
+                  onChange={(e) =>
+                    setSetting({
+                      ...setting,
+                      durationMinutes: Math.max(1, Number(e.target.value) || 15),
+                    })
+                  }
+                  className="w-20 px-3 py-2 rounded-xl bg-black/55 border border-white/20 text-white font-mono-tech text-sm"
+                />
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Live Synchronized Timer Runtime Control Box */}
+        {/* Live Synchronized Round Control Box */}
         <div className="rounded-2xl bg-black/50 border border-white/15 p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Clock className={`w-5 h-5 ${accentCyan ? 'text-[#00f5d4]' : 'text-[#ff2a85]'}`} />
               <div>
                 <div className="text-[10px] font-mono-tech uppercase tracking-widest text-white/55">
-                  Live Server Countdown ({Math.max(1, Math.round(timer.configuredDuration / 60))}m
-                  saved)
+                  {roundName === 'round1'
+                    ? `Weground Mode • ${setting.perQuestionSeconds ?? 60}s per Question`
+                    : `Live Server Countdown (${Math.max(1, Math.round(timer.configuredDuration / 60))}m saved)`}
                 </div>
                 <div className="font-mono-tech text-2xl font-bold text-white leading-none">
-                  {clock.isEnded || clock.isExpired ? '00:00' : clock.formatted}
+                  {roundName === 'round1'
+                    ? timer.status.toUpperCase()
+                    : clock.isEnded || clock.isExpired
+                      ? '00:00'
+                      : clock.formatted}
                 </div>
               </div>
             </div>
@@ -342,6 +352,60 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                 }
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/55 border border-white/20 text-white font-mono-tech"
               />
+            </div>
+
+            {/* Per-Question Countdown Timer (Weground Mode) */}
+            <div className="rounded-2xl bg-black/45 border border-[#00f5d4]/30 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs uppercase tracking-wider text-[#00f5d4] font-bold">
+                  Per Question Timer (Seconds)
+                </label>
+                <span className="text-[11px] font-mono-tech text-white/65">
+                  Default: 60s / question
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {PER_QUESTION_PRESETS.map((secs) => {
+                  const selected = (r1.perQuestionSeconds ?? 60) === secs;
+                  return (
+                    <button
+                      key={secs}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setR1({ ...r1, perQuestionSeconds: secs });
+                      }}
+                      className={`px-3.5 py-2 rounded-xl border text-xs font-mono-tech font-bold transition cursor-pointer ${
+                        selected
+                          ? 'bg-[#00f5d4] text-[#050914] border-white shadow-[0_0_16px_rgba(0,245,212,0.45)]'
+                          : 'bg-black/55 border-white/15 text-white/80 hover:bg-white/10'
+                      }`}
+                    >
+                      {secs}s
+                    </button>
+                  );
+                })}
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <span className="text-[11px] font-mono-tech text-white/55">Custom:</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={600}
+                    value={r1.perQuestionSeconds ?? 60}
+                    onChange={(e) =>
+                      setR1({
+                        ...r1,
+                        perQuestionSeconds: Math.max(5, Number(e.target.value) || 60),
+                      })
+                    }
+                    className="w-20 px-3 py-2 rounded-xl bg-black/65 border border-white/25 text-white font-mono-tech text-sm"
+                  />
+                  <span className="text-xs font-mono-tech text-white/60">sec</span>
+                </div>
+              </div>
+              <p className="text-[11px] text-white/60">
+                Applies to every question in Round 1. Questions auto-advance when this timer hits 0.
+              </p>
             </div>
 
             {renderTimerControls('round1', r1, setR1, roundTimers.round1, r1Clock, true)}

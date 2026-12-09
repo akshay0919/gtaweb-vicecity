@@ -32,6 +32,7 @@ import {
   deleteQuizAttempt,
   deleteQuizQuestion,
   seedDefaultQuizQuestions,
+  setAllQuestionsPoints,
   updateQuizManualAdjustment,
   updateQuizQuestion,
   type QuizQuestionInput,
@@ -69,7 +70,7 @@ const EMPTY_FORM: QuizQuestionInput = {
   optionC: '',
   optionD: '',
   correctOption: 'A',
-  points: 1,
+  points: 100,
 };
 
 function formatTimeSec(sec: number): string {
@@ -333,8 +334,8 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               ROUND 1: {round1Timer.status === 'paused' ? 'PAUSED' : r1Status.toUpperCase()}
             </span>
             <p className="text-xs text-white/70 mt-1">
-              {questions.length} questions configured •{' '}
-              {Math.max(1, Math.round(round1Timer.configuredDuration / 60))} min synchronized timer
+              {questions.length} questions configured • {round1Setting.perQuestionSeconds ?? 60}s per
+              question (Weground auto-advance)
             </p>
           </div>
         </div>
@@ -533,6 +534,25 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Seed 30 Default Questions</span>
+              </button>
+            )}
+            {questions.some((q) => q.points !== 100) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await setAllQuestionsPoints(100);
+                    soundEngine.playMissionComplete();
+                  } catch (err) {
+                    onError(
+                      err instanceof Error ? err.message : 'Failed to set all questions to 100 pts.'
+                    );
+                  }
+                }}
+                className="vice-btn-cyan px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Set All Questions = 100 pts</span>
               </button>
             )}
             <button
@@ -799,7 +819,8 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                         {idx + 1}. {q.question}
                       </span>
                       <span className="font-mono-tech font-bold shrink-0">
-                        Picked: {picked ?? '—'} | Correct: {q.correctOption}
+                        Picked: {picked === 'NOT_ANSWERED' ? 'Not Answered' : (picked ?? '—')} |
+                        Correct: {q.correctOption}
                       </span>
                     </div>
                   </div>
@@ -847,7 +868,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                   type="number"
                   min={1}
                   value={qForm.points}
-                  onChange={(e) => setQForm({ ...qForm, points: Number(e.target.value) || 1 })}
+                  onChange={(e) => setQForm({ ...qForm, points: Number(e.target.value) || 100 })}
                   className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/20 text-white font-mono-tech"
                 />
               </div>

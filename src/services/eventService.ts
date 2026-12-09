@@ -21,13 +21,16 @@ interface EventStateRow {
 }
 
 interface RoundSettingRow {
-  id: 'round1' | 'round2';
+  id: string;
   title: string;
   description: string;
   duration_minutes: number;
   total_questions: number;
   updated_at: number;
 }
+
+const ROUND1_QUESTION_TIMER_ID = 'round1_q_timer';
+export const DEFAULT_ROUND1_QUESTION_SECONDS = 60;
 
 const LOCAL_EVENT_STATE_KEY = 'gta_vice_global_event_state_v1';
 const LOCAL_EVENT_STATE_UPDATED = 'gta-local-event-state-updated';
@@ -54,9 +57,10 @@ export const DEFAULT_ROUND_SETTINGS: Record<'round1' | 'round2', RoundSetting> =
   round1: {
     id: 'round1',
     title: 'Round 1 – Quiz',
-    description: '30 rapid-fire AI, coding, and tech MCQs with live auto-save.',
+    description: '30 rapid-fire AI, coding, and tech MCQs with per-question timer & auto-save.',
     durationMinutes: 30,
     totalQuestions: 30,
+    perQuestionSeconds: DEFAULT_ROUND1_QUESTION_SECONDS,
     updatedAt: Date.now(),
   },
   round2: {
@@ -86,11 +90,12 @@ function mapEventStateRow(row: EventStateRow): GlobalEventState {
 
 function mapRoundSettingRow(row: RoundSettingRow): RoundSetting {
   return {
-    id: row.id,
+    id: row.id as 'round1' | 'round2',
     title: row.title,
     description: row.description,
     durationMinutes: Number(row.duration_minutes),
     totalQuestions: Number(row.total_questions),
+    perQuestionSeconds: row.id === 'round1' ? DEFAULT_ROUND1_QUESTION_SECONDS : undefined,
     updatedAt: Number(row.updated_at ?? Date.now()),
   };
 }
@@ -281,12 +286,19 @@ export function subscribeRoundSettings(
         callback(DEFAULT_ROUND_SETTINGS);
         return;
       }
-      const mapped = { ...DEFAULT_ROUND_SETTINGS };
+      const mapped = {
+        round1: { ...DEFAULT_ROUND_SETTINGS.round1 },
+        round2: { ...DEFAULT_ROUND_SETTINGS.round2 },
+      };
+      let perQuestionSec = DEFAULT_ROUND1_QUESTION_SECONDS;
       (data as RoundSettingRow[]).forEach((row) => {
-        if (row.id === 'round1' || row.id === 'round2') {
+        if (row.id === ROUND1_QUESTION_TIMER_ID) {
+          perQuestionSec = Math.max(5, Number(row.duration_minutes) || DEFAULT_ROUND1_QUESTION_SECONDS);
+        } else if (row.id === 'round1' || row.id === 'round2') {
           mapped[row.id] = mapRoundSettingRow(row);
         }
       });
+      mapped.round1 = { ...mapped.round1, perQuestionSeconds: perQuestionSec };
       callback(mapped);
     };
     fetchSettings();
@@ -338,6 +350,24 @@ export async function saveRoundSetting(
     };
     const { error } = await supabase.from('round_settings').upsert(row);
     if (error) throw new Error(error.message);
+
+    if (updated.id === 'round1') {
+      const qSec = Math.max(
+        5,
+        Math.round(updated.perQuestionSeconds ?? DEFAULT_ROUND1_QUESTION_SECONDS)
+      );
+      const timerRow: RoundSettingRow = {
+        id: ROUND1_QUESTION_TIMER_ID,
+        title: 'Round 1 Per-Question Timer (sec)',
+        description: 'Stores Round 1 per-question timer duration in seconds inside duration_minutes.',
+        duration_minutes: qSec,
+        total_questions: updated.totalQuestions,
+        updated_at: updated.updatedAt,
+      };
+      const { error: qTimerErr } = await supabase.from('round_settings').upsert(timerRow);
+      if (qTimerErr) throw new Error(qTimerErr.message);
+      updated.perQuestionSeconds = qSec;
+    }
   } else {
     const all = readLocalRoundSettings();
     all[updated.id] = updated;

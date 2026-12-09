@@ -41,8 +41,11 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
     const enriched = attempts.map((attempt) => {
       let correctCount = 0;
       let wrongCount = 0;
+      let answeredCount = 0;
       const entries = Object.entries(attempt.answersSnapshot || {});
       for (const [qId, selected] of entries) {
+        if (selected === 'NOT_ANSWERED') continue;
+        answeredCount += 1;
         const expected = questionAnswerMap.get(qId);
         if (!expected) continue;
         if (selected === expected) {
@@ -55,7 +58,7 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
         attempt,
         correctCount,
         wrongCount,
-        answeredCount: entries.length,
+        answeredCount,
       };
     });
 

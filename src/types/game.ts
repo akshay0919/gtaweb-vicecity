@@ -82,6 +82,7 @@ export interface RoundSetting {
   description: string;
   durationMinutes: number;
   totalQuestions: number;
+  perQuestionSeconds?: number;
   updatedAt: number;
 }
 
@@ -100,6 +101,7 @@ export interface RoundTimer {
 
 // Round 1 Quiz Types
 export type QuizOptionKey = 'A' | 'B' | 'C' | 'D';
+export type QuizSnapshotValue = QuizOptionKey | 'NOT_ANSWERED';
 
 export interface QuizQuestion {
   id: string;
@@ -125,7 +127,7 @@ export interface QuizAttempt {
   submittedAt: number | null;
   timeTakenSec: number;
   completed: boolean;
-  answersSnapshot: Record<string, QuizOptionKey>;
+  answersSnapshot: Record<string, QuizSnapshotValue>;
 }
 
 export interface QuizAnswerRecord {

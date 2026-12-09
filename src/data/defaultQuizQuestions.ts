@@ -18,7 +18,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Linked List',
     optionD: 'Binary Heap',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 2,
@@ -28,7 +28,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'O(log n)',
     optionD: 'O(1)',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 3,
@@ -38,7 +38,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '204 No Content',
     optionD: '301 Moved Permanently',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 4,
@@ -48,7 +48,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'HAVING',
     optionD: 'DISTINCT',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 5,
@@ -58,7 +58,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '3',
     optionD: 'Error',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 6,
@@ -68,7 +68,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Layered Learning Matrix',
     optionD: 'Local Latent Memory',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 7,
@@ -78,7 +78,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'DNS',
     optionD: 'SMTP',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 8,
@@ -88,7 +88,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'git merge feature',
     optionD: 'git clone feature',
     correctOption: 'A',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 9,
@@ -98,7 +98,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '44',
     optionD: '52',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 10,
@@ -108,7 +108,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Transformer',
     optionD: 'GAN',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 11,
@@ -118,7 +118,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '"object"',
     optionD: '"number"',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 12,
@@ -128,7 +128,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Merge Sort',
     optionD: 'Selection Sort',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 13,
@@ -138,7 +138,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Async, Cache, Index, Distribution',
     optionD: 'Auth, Commit, Insert, Delete',
     correctOption: 'A',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 14,
@@ -148,7 +148,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'useRef',
     optionD: 'useReducer',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 15,
@@ -158,7 +158,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Backpropagation',
     optionD: 'Batch Normalization',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 16,
@@ -168,7 +168,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '64 bits',
     optionD: '128 bits',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 17,
@@ -178,7 +178,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '&',
     optionD: '%',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 18,
@@ -188,7 +188,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Topological Sort',
     optionD: 'Kruskal’s Algorithm',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 19,
@@ -198,7 +198,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Compressing token embeddings for storage',
     optionD: 'Fine-tuning a model on synthetic data',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 20,
@@ -208,7 +208,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Float',
     optionD: 'Position Sticky',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 21,
@@ -218,7 +218,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '3',
     optionD: 'NaN',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 22,
@@ -228,7 +228,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: '443',
     optionD: '8080',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 23,
@@ -238,7 +238,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Encapsulation',
     optionD: 'Recursion',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 24,
@@ -248,7 +248,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Tokenization',
     optionD: 'Gradient Clipping',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 25,
@@ -258,7 +258,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'top',
     optionD: 'mkdir',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 26,
@@ -268,7 +268,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'O(n)',
     optionD: 'O(n^2)',
     correctOption: 'A',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 27,
@@ -278,7 +278,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'CONNECT',
     optionD: 'TRACE',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 28,
@@ -288,7 +288,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Public Key, Private Key, Nonce',
     optionD: 'Method, Path, Body',
     correctOption: 'A',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 29,
@@ -298,7 +298,7 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'Twice as long',
     optionD: 'Encrypted',
     correctOption: 'B',
-    points: 1,
+    points: 100,
   },
   {
     orderIndex: 30,
@@ -308,6 +308,6 @@ export const DEFAULT_QUIZ_QUESTIONS: SeedQuizQuestion[] = [
     optionC: 'DISTINCT',
     optionD: 'LIMIT',
     correctOption: 'C',
-    points: 1,
+    points: 100,
   },
 ];
