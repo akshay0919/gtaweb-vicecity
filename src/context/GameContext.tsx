@@ -1,5 +1,17 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { HEIST_DURATION_MS, type EventConfig, type MissionId, type TeamDocument } from '../types/game';
+import {
+  HEIST_DURATION_MS,
+  type EventConfig,
+  type GlobalEventState,
+  type MissionId,
+  type RoundSetting,
+  type RoundTimer,
+  type TeamDocument,
+} from '../types/game';
+import {
+  DEFAULT_ROUND_TIMERS,
+  subscribeRoundTimers,
+} from '../services/timerService';
 import {
   completeMission as completeMissionService,
   getStoredTeamId,
@@ -11,16 +23,23 @@ import {
   subscribeEventConfig,
   subscribeTeam,
 } from '../services/teamService';
+import {
+  DEFAULT_GLOBAL_EVENT_STATE,
+  DEFAULT_ROUND_SETTINGS,
+  subscribeGlobalEventState,
+  subscribeRoundSettings,
+} from '../services/eventService';
 import { soundEngine } from '../utils/sound';
 
 interface GameContextValue {
   team: TeamDocument | null;
   eventConfig: EventConfig;
+  globalEventState: GlobalEventState;
+  roundSettings: Record<'round1' | 'round2', RoundSetting>;
+  roundTimers: Record<'round1' | 'round2', RoundTimer>;
   loading: boolean;
   soundEnabled: boolean;
-  musicEnabled: boolean;
   toggleSound: () => void;
-  toggleMusic: () => void;
   joinTeam: (name: string) => Promise<TeamDocument>;
   saveMissionSuccess: (missionId: MissionId, answer: unknown, score?: number) => Promise<TeamDocument>;
   finalizeHeist: () => Promise<TeamDocument>;
@@ -36,14 +55,22 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     startedAt: null,
     durationMs: HEIST_DURATION_MS,
   });
+  const [globalEventState, setGlobalEventState] = useState<GlobalEventState>(
+    DEFAULT_GLOBAL_EVENT_STATE
+  );
+  const [roundSettings, setRoundSettings] = useState<Record<'round1' | 'round2', RoundSetting>>(
+    DEFAULT_ROUND_SETTINGS
+  );
+  const [roundTimers, setRoundTimers] = useState<Record<'round1' | 'round2', RoundTimer>>(
+    DEFAULT_ROUND_TIMERS
+  );
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [musicEnabled, setMusicEnabled] = useState(true);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(() => getStoredTeamId());
   const prevEventStatusRef = useRef<EventConfig['status']>('waiting');
   const prevMissionsDoneRef = useRef<number | null>(null);
 
-  // Unlock Web Audio context & start GTA 6 theme music on first user gesture
+  // Unlock Web Audio context on first user gesture
   useEffect(() => {
     const handleUnlock = () => {
       soundEngine.unlock();
@@ -89,7 +116,21 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       prevEventStatusRef.current = cfg.status;
       setEventConfig(cfg);
     });
-    return () => unsubEvent();
+    const unsubGlobal = subscribeGlobalEventState((state) => {
+      setGlobalEventState(state);
+    });
+    const unsubSettings = subscribeRoundSettings((settings) => {
+      setRoundSettings(settings);
+    });
+    const unsubTimers = subscribeRoundTimers((timers) => {
+      setRoundTimers(timers);
+    });
+    return () => {
+      unsubEvent();
+      unsubGlobal();
+      unsubSettings();
+      unsubTimers();
+    };
   }, []);
 
   useEffect(() => {
@@ -121,18 +162,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         soundEngine.unlock();
         soundEngine.playClick();
       }
-      return next;
-    });
-  };
-
-  const toggleMusic = () => {
-    setMusicEnabled((prev) => {
-      const next = !prev;
-      soundEngine.setMusicEnabled(next);
-      if (next && soundEnabled) {
-        soundEngine.unlock();
-      }
-      soundEngine.playClick();
       return next;
     });
   };
@@ -181,11 +210,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         team,
         eventConfig,
+        globalEventState,
+        roundSettings,
+        roundTimers,
         loading,
         soundEnabled,
-        musicEnabled,
         toggleSound,
-        toggleMusic,
         joinTeam,
         saveMissionSuccess,
         finalizeHeist,

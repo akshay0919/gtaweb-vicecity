@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Music, Play, Volume2, VolumeX } from 'lucide-react';
+import { Play, Volume2, VolumeX } from 'lucide-react';
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { soundEngine } from '../utils/sound';
 import { useGame } from '../context/GameContext';
@@ -17,7 +17,7 @@ const AMBIENT_PARTICLES = Array.from({ length: 14 }, (_, i) => ({
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { team, soundEnabled, musicEnabled, toggleSound, toggleMusic } = useGame();
+  const { team, soundEnabled, toggleSound } = useGame();
   const [showIntro, setShowIntro] = useState(true);
 
   useEffect(() => {
@@ -29,11 +29,7 @@ export const HomePage: React.FC = () => {
 
   const handleEnter = () => {
     soundEngine.playClick();
-    if (team) {
-      navigate(team.submitted ? '/result' : '/dashboard');
-    } else {
-      navigate('/login');
-    }
+    navigate('/login');
   };
 
   const titleReady = !showIntro;
@@ -141,27 +137,10 @@ export const HomePage: React.FC = () => {
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={toggleMusic}
-            aria-label="Toggle GTA VI theme music"
-            className={`flex items-center gap-2 px-3 py-2 rounded-xl glass-panel border transition cursor-pointer text-[11px] font-mono-tech uppercase tracking-wider ${
-              soundEnabled && musicEnabled
-                ? 'border-[#ff2a85]/50 text-[#ff85bc] shadow-[0_0_16px_rgba(255,42,133,0.28)]'
-                : 'border-white/15 text-white/55 hover:text-white'
-            }`}
-            title={musicEnabled ? 'Pause GTA VI Theme Music' : 'Play GTA VI Theme Music'}
-          >
-            <Music className={`w-3.5 h-3.5 ${soundEnabled && musicEnabled ? 'animate-pulse text-[#00f5d4]' : ''}`} />
-            <span className="hidden sm:inline">
-              {soundEnabled && musicEnabled ? 'GTA VI Theme • On' : 'Theme Off'}
-            </span>
-          </button>
-
-          <button
-            type="button"
             onClick={toggleSound}
             aria-label="Toggle sound effects"
-            className="p-2.5 rounded-xl glass-panel text-white/80 hover:text-[#00f5d4] transition cursor-pointer"
-            title={soundEnabled ? 'Mute Synth FX' : 'Enable Synth FX'}
+            className="flex items-center gap-2 px-3 py-2.5 rounded-xl glass-panel text-white/80 hover:text-[#00f5d4] transition cursor-pointer"
+            title={soundEnabled ? 'Mute Sound Effects' : 'Unmute Sound Effects'}
           >
             {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>

@@ -1,13 +1,13 @@
-import React, { Component, useEffect } from 'react';
+import React, { Component } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { GameProvider } from './context/GameContext';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { Round1QuizPage } from './pages/Round1QuizPage';
 import { ResultPage } from './pages/ResultPage';
 import { AdminPage } from './pages/AdminPage';
-import { soundEngine } from './utils/sound';
 
 interface ErrorBoundaryState {
   error: Error | null;
@@ -60,16 +60,6 @@ const PageWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const AnimatedRoutes: React.FC = () => {
   const location = useLocation();
 
-  useEffect(() => {
-    if (location.pathname === '/result') {
-      soundEngine.setMusicMood('victory');
-    } else if (location.pathname === '/dashboard' || location.pathname === '/admin') {
-      soundEngine.setMusicMood('heist');
-    } else {
-      soundEngine.setMusicMood('title');
-    }
-  }, [location.pathname]);
-
   return (
     <Routes location={location} key={location.pathname}>
       <Route
@@ -85,6 +75,14 @@ const AnimatedRoutes: React.FC = () => {
         element={
           <PageWrapper>
             <LoginPage />
+          </PageWrapper>
+        }
+      />
+      <Route
+        path="/round1"
+        element={
+          <PageWrapper>
+            <Round1QuizPage />
           </PageWrapper>
         }
       />

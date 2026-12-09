@@ -48,6 +48,7 @@ export interface BuildingMeta {
 }
 
 export const HEIST_DURATION_MS = 60 * 60 * 1000; // 60 minutes
+export const ROUND1_DEFAULT_DURATION_MS = 30 * 60 * 1000; // 30 minutes
 export const TOTAL_MISSIONS = 8;
 export const PROGRESS_PER_MISSION = 100 / TOTAL_MISSIONS; // 12.5%
 
@@ -58,6 +59,83 @@ export interface EventConfig {
   startedAt: number | null;
   durationMs: number;
   pausedRemainingMs?: number | null;
+}
+
+// Two-Round Event Management Types
+export type RoundControlStatus = 'locked' | 'unlocked' | 'active' | 'ended';
+
+export interface GlobalEventState {
+  id: string;
+  round1Status: RoundControlStatus;
+  round1StartedAt: number | null;
+  round1DurationMs: number;
+  round2Status: RoundControlStatus;
+  round2StartedAt: number | null;
+  round2DurationMs: number;
+  round2PausedRemainingMs?: number | null;
+  updatedAt: number;
+}
+
+export interface RoundSetting {
+  id: 'round1' | 'round2';
+  title: string;
+  description: string;
+  durationMinutes: number;
+  totalQuestions: number;
+  updatedAt: number;
+}
+
+export type RoundTimerStatus = 'idle' | 'running' | 'paused' | 'ended';
+
+export interface RoundTimer {
+  roundName: 'round1' | 'round2';
+  configuredDuration: number; // seconds
+  remainingTime: number; // seconds
+  startedAt: number | null; // epoch ms
+  pausedAt: number | null; // epoch ms
+  endedAt: number | null; // epoch ms
+  status: RoundTimerStatus;
+  updatedAt: number;
+}
+
+// Round 1 Quiz Types
+export type QuizOptionKey = 'A' | 'B' | 'C' | 'D';
+
+export interface QuizQuestion {
+  id: string;
+  orderIndex: number;
+  question: string;
+  optionA: string;
+  optionB: string;
+  optionC: string;
+  optionD: string;
+  correctOption: QuizOptionKey;
+  points: number;
+  createdAt: number;
+}
+
+export interface QuizAttempt {
+  id: string;
+  teamId: string;
+  teamName: string;
+  score: number;
+  manualAdjustment: number;
+  totalQuestions: number;
+  startedAt: number;
+  submittedAt: number | null;
+  timeTakenSec: number;
+  completed: boolean;
+  answersSnapshot: Record<string, QuizOptionKey>;
+}
+
+export interface QuizAnswerRecord {
+  id: string;
+  attemptId: string;
+  teamId: string;
+  questionId: string;
+  selectedOption: QuizOptionKey;
+  isCorrect: boolean;
+  updatedAt: number;
 }
 
 export function createEmptyMissions(): MissionsMap {

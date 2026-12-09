@@ -1,7 +1,8 @@
 import React from 'react';
-import { Clock, Music, ShieldCheck, Volume2, VolumeX, Send, Database, Trophy, Star } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Clock, ShieldCheck, Volume2, VolumeX, Send, Database, Trophy, Star } from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import { useCountdown } from '../hooks/useCountdown';
+import { useServerRoundCountdown } from '../hooks/useCountdown';
 import { VaultProgressBar } from './VaultProgressBar';
 import { TOTAL_MISSIONS } from '../types/game';
 import { isSupabaseConfigured } from '../services/supabase';
@@ -21,15 +22,17 @@ function getWantedStars(missionsCompleted: number): number {
 }
 
 export const TopHud: React.FC<TopHudProps> = ({ onOpenSubmit }) => {
-  const { team, eventConfig, soundEnabled, musicEnabled, toggleSound, toggleMusic } = useGame();
-  const isWaiting = eventConfig.status === 'waiting';
-  const isPaused = eventConfig.status === 'paused';
-  const countdown = useCountdown(
-    eventConfig.startedAt,
-    team?.submitted || eventConfig.status !== 'running',
-    eventConfig.durationMs,
-    isPaused ? eventConfig.pausedRemainingMs : null
-  );
+  const navigate = useNavigate();
+  const { team, eventConfig, globalEventState, roundTimers, soundEnabled, toggleSound } = useGame();
+  const r2Timer = roundTimers.round2;
+  const countdown = useServerRoundCountdown(r2Timer);
+  const isEnded =
+    r2Timer.status === 'ended' ||
+    eventConfig.status === 'ended' ||
+    globalEventState.round2Status === 'ended' ||
+    (r2Timer.status === 'running' && countdown.isExpired);
+  const isPaused = !isEnded && (r2Timer.status === 'paused' || eventConfig.status === 'paused');
+  const isWaiting = !isEnded && !isPaused && r2Timer.status === 'idle' && eventConfig.status !== 'running';
 
   if (!team) return null;
 
@@ -40,6 +43,17 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenSubmit }) => {
       <div className="max-w-[1480px] mx-auto glass-panel rounded-2xl px-4 py-3 sm:px-6 sm:py-3.5 flex flex-wrap items-center justify-between gap-4 border border-white/15">
         {/* Left: Brand, Team Name & GTA Wanted Stars */}
         <div className="flex items-center gap-3 min-w-[200px]">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              navigate('/login');
+            }}
+            className="p-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-white/80 hover:text-[#00f5d4] cursor-pointer"
+            title="Switch Round"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
           <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#ff2a85] to-[#ff7b00] flex items-center justify-center shadow-[0_0_20px_rgba(255,42,133,0.45)] shrink-0">
             <ShieldCheck className="w-6 h-6 text-white" />
           </div>
@@ -84,18 +98,22 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenSubmit }) => {
 
         {/* Center: Countdown, Vault Progress, Missions Count */}
         <div className="flex flex-1 flex-wrap items-center justify-center gap-4 sm:gap-7">
-          {/* 60-Min Countdown Timer */}
+          {/* Synchronized Round 2 Countdown Timer */}
           <div
             className={`flex items-center gap-2.5 px-4 py-2 rounded-xl border ${
-              isWaiting || isPaused
-                ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
-                : countdown.isUrgent || countdown.isExpired
-                  ? 'bg-rose-500/15 border-rose-400/50 text-rose-300 animate-pulse'
-                  : 'bg-black/40 border-[#00f5d4]/35 text-white shadow-[0_0_18px_rgba(0,245,212,0.12)]'
+              isEnded
+                ? 'bg-rose-500/20 border-rose-400/55 text-rose-200'
+                : isWaiting || isPaused
+                  ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                  : countdown.isUrgent || countdown.isExpired
+                    ? 'bg-rose-500/15 border-rose-400/50 text-rose-300 animate-pulse'
+                    : 'bg-black/40 border-[#00f5d4]/35 text-white shadow-[0_0_18px_rgba(0,245,212,0.12)]'
             }`}
           >
             <Clock
-              className={`w-5 h-5 ${isWaiting || isPaused ? 'text-amber-300' : 'text-[#00f5d4]'}`}
+              className={`w-5 h-5 ${
+                isEnded ? 'text-rose-400' : isWaiting || isPaused ? 'text-amber-300' : 'text-[#00f5d4]'
+              }`}
             />
             <div>
               <div className="text-[10px] uppercase tracking-widest text-white/60 leading-none flex items-center gap-1.5">
@@ -110,9 +128,14 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenSubmit }) => {
                     PAUSED
                   </span>
                 )}
+                {isEnded && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-300 font-mono-tech text-[9px]">
+                    ENDED
+                  </span>
+                )}
               </div>
               <div className="font-mono-tech text-lg sm:text-xl font-bold leading-tight">
-                {countdown.isExpired ? '00:00' : countdown.formatted}
+                {isEnded || countdown.isExpired ? '00:00' : countdown.formatted}
               </div>
             </div>
           </div>
@@ -141,40 +164,32 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenSubmit }) => {
           </div>
         </div>
 
-        {/* Right: Theme Music, Sound Toggle & Submit Heist CTA */}
+        {/* Right: Sound Toggle & Submit Heist CTA */}
         <div className="flex items-center gap-2.5 ml-auto">
-          <button
-            type="button"
-            onClick={toggleMusic}
-            aria-label="Toggle GTA VI theme music"
-            className={`p-2.5 rounded-xl border transition cursor-pointer ${
-              soundEnabled && musicEnabled
-                ? 'bg-[#ff2a85]/15 border-[#ff2a85]/45 text-[#ff85bc] shadow-[0_0_14px_rgba(255,42,133,0.25)]'
-                : 'bg-white/5 hover:bg-white/15 border-white/15 text-white/55 hover:text-white'
-            }`}
-            title={musicEnabled ? 'Pause GTA VI Theme Music' : 'Play GTA VI Theme Music'}
-          >
-            <Music className={`w-5 h-5 ${soundEnabled && musicEnabled ? 'animate-pulse' : ''}`} />
-          </button>
-
           <button
             type="button"
             onClick={toggleSound}
             aria-label="Toggle sound effects"
             className="p-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-white/80 hover:text-[#00f5d4] transition cursor-pointer"
-            title={soundEnabled ? 'Mute All Audio' : 'Enable Audio'}
+            title={soundEnabled ? 'Mute Sound Effects' : 'Unmute Sound Effects'}
           >
             {soundEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
           </button>
 
           <button
             type="button"
-            disabled={isWaiting}
+            disabled={isWaiting || isEnded}
             onClick={() => {
               soundEngine.playClick();
               onOpenSubmit();
             }}
-            title={isWaiting ? 'Waiting for Admin to start the heist' : 'Submit Final Heist'}
+            title={
+              isEnded
+                ? 'Round 2 has ended. Submissions are locked.'
+                : isWaiting
+                  ? 'Waiting for Admin to start the heist'
+                  : 'Submit Final Heist'
+            }
             className="game-bevel-sm vice-btn-primary px-5 sm:px-6 py-2.5 font-display text-xl tracking-wider text-white flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />

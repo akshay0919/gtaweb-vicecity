@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Award, CheckCircle2, Home, Music, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { Award, CheckCircle2, Home, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { VaultProgressBar } from '../components/VaultProgressBar';
 import { useGame } from '../context/GameContext';
@@ -10,7 +10,7 @@ import { getCompletionEvaluation } from '../data/missions';
 import { soundEngine } from '../utils/sound';
 
 export const ResultPage: React.FC = () => {
-  const { team, loading, resetSession, soundEnabled, musicEnabled, toggleSound, toggleMusic } = useGame();
+  const { team, loading, resetSession, soundEnabled, toggleSound } = useGame();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -36,23 +36,10 @@ export const ResultPage: React.FC = () => {
       <div className="fixed top-4 right-4 z-20 flex items-center gap-2">
         <button
           type="button"
-          onClick={toggleMusic}
-          aria-label="Toggle GTA VI theme music"
-          className={`p-2.5 rounded-xl glass-panel border transition cursor-pointer ${
-            soundEnabled && musicEnabled
-              ? 'border-[#ff2a85]/50 text-[#ff85bc]'
-              : 'border-white/15 text-white/55 hover:text-white'
-          }`}
-          title={musicEnabled ? 'Pause GTA VI Theme Music' : 'Play GTA VI Theme Music'}
-        >
-          <Music className={`w-4 h-4 ${soundEnabled && musicEnabled ? 'animate-pulse' : ''}`} />
-        </button>
-        <button
-          type="button"
           onClick={toggleSound}
-          aria-label="Toggle audio"
+          aria-label="Toggle sound effects"
           className="p-2.5 rounded-xl glass-panel text-white/80 hover:text-[#00f5d4] transition cursor-pointer"
-          title={soundEnabled ? 'Mute Audio' : 'Enable Audio'}
+          title={soundEnabled ? 'Mute Sound Effects' : 'Unmute Sound Effects'}
         >
           {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
         </button>

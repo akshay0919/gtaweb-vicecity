@@ -377,15 +377,15 @@ export const CityMap: React.FC<CityMapProps> = ({
                 {eventStatus === 'paused'
                   ? 'Timer Paused by Admin'
                   : eventStatus === 'ended'
-                    ? 'Heist Clock Stopped'
+                    ? 'Round 2 has ended.'
                     : 'Waiting for Admin Start'}
               </h3>
               <p className="mt-2.5 text-sm text-white/80 leading-relaxed">
                 {eventStatus === 'paused'
                   ? 'The organizer has paused the countdown timer. Stand by—missions will resume automatically once Admin unpauses.'
                   : eventStatus === 'ended'
-                    ? 'The event organizer has ended the heist. Click Submit Heist in the top HUD to lock in your final score.'
-                    : 'Your crew is checked in! All 8 Leonida missions and the 60-minute countdown timer will unlock automatically the instant the Admin starts the heist.'}
+                    ? 'Mission interactions and heist submissions are now locked by the countdown / organizer.'
+                    : 'Your crew is checked in! All 8 Leonida missions and the synchronized countdown timer will unlock automatically the instant the Admin starts Round 2.'}
               </p>
             </div>
           </div>
@@ -402,7 +402,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                 {eventStatus === 'paused'
                   ? 'Heist Paused'
                   : eventStatus === 'ended'
-                    ? 'Heist Ended'
+                    ? 'Round 2 has ended.'
                     : 'Standby Mode'}
               </span>
             </div>
@@ -410,7 +410,7 @@ export const CityMap: React.FC<CityMapProps> = ({
               {eventStatus === 'paused'
                 ? 'Timer paused by Admin. Missions will resume automatically when unpaused.'
                 : eventStatus === 'ended'
-                  ? 'Event stopped by Admin. Use Submit Heist above to finalize.'
+                  ? 'Mission interactions and submissions are now locked.'
                   : 'Waiting for Admin to start the heist. Missions & timer will unlock automatically.'}
             </p>
           </div>
