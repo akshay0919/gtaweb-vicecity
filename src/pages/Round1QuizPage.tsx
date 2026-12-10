@@ -107,6 +107,7 @@ export const Round1QuizPage: React.FC = () => {
   const questionDeadlineRef = useRef<number | null>(null);
   const pausedRemainingMsRef = useRef<number | null>(null);
   const activeQuestionKeyRef = useRef<string | null>(null);
+  const activePerQuestionSecRef = useRef<number>(perQuestionSec);
   const isAdvancingRef = useRef(false);
   const advanceTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
@@ -245,7 +246,7 @@ export const Round1QuizPage: React.FC = () => {
       questionDeadlineRef.current = null;
       pausedRemainingMsRef.current = null;
       setFeedback(null);
-      setSecondsLeft(perQuestionSec);
+      setSecondsLeft(activePerQuestionSecRef.current);
       setCurrentIndex(nextIdx);
       return;
     }
@@ -308,7 +309,14 @@ export const Round1QuizPage: React.FC = () => {
 
     if (activeQuestionKeyRef.current !== currentQuestion.id) {
       activeQuestionKeyRef.current = currentQuestion.id;
+      activePerQuestionSecRef.current = perQuestionSec;
       isAdvancingRef.current = false;
+      pausedRemainingMsRef.current = null;
+      questionDeadlineRef.current = Date.now() + perQuestionSec * 1000;
+      setSecondsLeft(perQuestionSec);
+    } else if (activePerQuestionSecRef.current !== perQuestionSec && !isFeedbackShowing) {
+      // Sync live if perQuestionSeconds finishes loading from Supabase or Admin changes it
+      activePerQuestionSecRef.current = perQuestionSec;
       pausedRemainingMsRef.current = null;
       questionDeadlineRef.current = Date.now() + perQuestionSec * 1000;
       setSecondsLeft(perQuestionSec);

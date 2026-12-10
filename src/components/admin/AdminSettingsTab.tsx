@@ -47,6 +47,11 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
 }) => {
   const [r1, setR1] = useState<RoundSetting>(roundSettings.round1);
   const [r2, setR2] = useState<RoundSetting>(roundSettings.round2);
+  const [r1SecInput, setR1SecInput] = useState<string>(
+    String(roundSettings.round1.perQuestionSeconds ?? 60)
+  );
+  const [r1Dirty, setR1Dirty] = useState(false);
+  const [r2Dirty, setR2Dirty] = useState(false);
   const [saving, setSaving] = useState<'round1' | 'round2' | null>(null);
   const [timerBusy, setTimerBusy] = useState<'round1' | 'round2' | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -54,24 +59,53 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   const r1Clock = useServerRoundCountdown(roundTimers.round1);
   const r2Clock = useServerRoundCountdown(roundTimers.round2);
 
+  // Sync incoming Supabase updates ONLY when local form is not currently being edited
   useEffect(() => {
-    setR1(roundSettings.round1);
-    setR2(roundSettings.round2);
-  }, [roundSettings]);
+    if (!r1Dirty) {
+      setR1(roundSettings.round1);
+      setR1SecInput(String(roundSettings.round1.perQuestionSeconds ?? 60));
+    }
+  }, [roundSettings.round1, r1Dirty]);
+
+  useEffect(() => {
+    if (!r2Dirty) {
+      setR2(roundSettings.round2);
+    }
+  }, [roundSettings.round2, r2Dirty]);
 
   const handleSave = async (target: RoundSetting) => {
     setSaving(target.id);
     setSavedMsg(null);
     try {
-      const saved = await saveRoundSetting(target, globalEventState);
-      const updatedTimer = await setRoundTimerDuration(
-        target.id,
-        target.durationMinutes,
-        roundTimers[target.id],
-        globalEventState
-      );
+      const normalizedTarget: RoundSetting =
+        target.id === 'round1'
+          ? {
+              ...target,
+              perQuestionSeconds: Math.max(
+                5,
+                Math.min(600, Math.round(Number(r1SecInput) || target.perQuestionSeconds || 60))
+              ),
+            }
+          : target;
+
+      const saved = await saveRoundSetting(normalizedTarget, globalEventState);
+      if (target.id === 'round1') {
+        setR1(saved);
+        setR1SecInput(String(saved.perQuestionSeconds ?? 60));
+        setR1Dirty(false);
+      } else {
+        const updatedTimer = await setRoundTimerDuration(
+          'round2',
+          target.durationMinutes,
+          roundTimers.round2,
+          globalEventState
+        );
+        onTimersUpdated({ ...roundTimers, round2: updatedTimer });
+        setR2(saved);
+        setR2Dirty(false);
+      }
+
       onSettingsUpdated({ ...roundSettings, [saved.id]: saved });
-      onTimersUpdated({ ...roundTimers, [target.id]: updatedTimer });
       setSavedMsg(
         saved.id === 'round1'
           ? `${saved.title} saved! Per-question timer set to ${saved.perQuestionSeconds ?? 60}s per question.`
@@ -81,6 +115,26 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
     } catch (err) {
       soundEngine.playError();
       onError(err instanceof Error ? err.message : 'Failed to save round settings.');
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const handlePresetPerQuestion = async (secs: number) => {
+    const nextR1: RoundSetting = { ...r1, perQuestionSeconds: secs };
+    setR1(nextR1);
+    setR1SecInput(String(secs));
+    setR1Dirty(false);
+    setSaving('round1');
+    setSavedMsg(null);
+    try {
+      const saved = await saveRoundSetting(nextR1, globalEventState);
+      onSettingsUpdated({ ...roundSettings, round1: saved });
+      setSavedMsg(`Round 1 per-question timer updated to ${secs}s immediately!`);
+      soundEngine.playClick();
+    } catch (err) {
+      soundEngine.playError();
+      onError(err instanceof Error ? err.message : 'Failed to save per-question timer.');
     } finally {
       setSaving(null);
     }
@@ -169,6 +223,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                     type="button"
                     onClick={() => {
                       soundEngine.playClick();
+                      setR2Dirty(true);
                       setSetting({ ...setting, durationMinutes: mins });
                     }}
                     className={`px-3.5 py-2 rounded-xl border text-xs font-mono-tech font-bold transition cursor-pointer ${
@@ -188,12 +243,13 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                   min={1}
                   max={240}
                   value={setting.durationMinutes}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    setR2Dirty(true);
                     setSetting({
                       ...setting,
                       durationMinutes: Math.max(1, Number(e.target.value) || 15),
-                    })
-                  }
+                    });
+                  }}
                   className="w-20 px-3 py-2 rounded-xl bg-black/55 border border-white/20 text-white font-mono-tech text-sm"
                 />
               </div>
@@ -327,7 +383,10 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               <input
                 type="text"
                 value={r1.title}
-                onChange={(e) => setR1({ ...r1, title: e.target.value })}
+                onChange={(e) => {
+                  setR1Dirty(true);
+                  setR1({ ...r1, title: e.target.value });
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/55 border border-white/20 text-white text-sm"
               />
             </div>
@@ -336,7 +395,10 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               <textarea
                 rows={2}
                 value={r1.description}
-                onChange={(e) => setR1({ ...r1, description: e.target.value })}
+                onChange={(e) => {
+                  setR1Dirty(true);
+                  setR1({ ...r1, description: e.target.value });
+                }}
                 className="w-full px-3.5 py-2 rounded-xl bg-black/55 border border-white/20 text-white text-sm"
               />
             </div>
@@ -347,9 +409,10 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                 min={1}
                 max={100}
                 value={r1.totalQuestions}
-                onChange={(e) =>
-                  setR1({ ...r1, totalQuestions: Math.max(1, Number(e.target.value) || 30) })
-                }
+                onChange={(e) => {
+                  setR1Dirty(true);
+                  setR1({ ...r1, totalQuestions: Math.max(1, Number(e.target.value) || 30) });
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/55 border border-white/20 text-white font-mono-tech"
               />
             </div>
@@ -361,20 +424,18 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                   Per Question Timer (Seconds)
                 </label>
                 <span className="text-[11px] font-mono-tech text-white/65">
-                  Default: 60s / question
+                  Active: {roundSettings.round1.perQuestionSeconds ?? 60}s / question
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {PER_QUESTION_PRESETS.map((secs) => {
-                  const selected = (r1.perQuestionSeconds ?? 60) === secs;
+                  const selected = Number(r1SecInput) === secs;
                   return (
                     <button
                       key={secs}
                       type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setR1({ ...r1, perQuestionSeconds: secs });
-                      }}
+                      disabled={saving === 'round1'}
+                      onClick={() => handlePresetPerQuestion(secs)}
                       className={`px-3.5 py-2 rounded-xl border text-xs font-mono-tech font-bold transition cursor-pointer ${
                         selected
                           ? 'bg-[#00f5d4] text-[#050914] border-white shadow-[0_0_16px_rgba(0,245,212,0.45)]'
@@ -391,20 +452,23 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                     type="number"
                     min={5}
                     max={600}
-                    value={r1.perQuestionSeconds ?? 60}
-                    onChange={(e) =>
-                      setR1({
-                        ...r1,
-                        perQuestionSeconds: Math.max(5, Number(e.target.value) || 60),
-                      })
-                    }
+                    value={r1SecInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setR1Dirty(true);
+                      setR1SecInput(raw);
+                      const parsed = Number(raw);
+                      if (raw !== '' && !Number.isNaN(parsed) && parsed >= 5) {
+                        setR1({ ...r1, perQuestionSeconds: Math.min(600, Math.round(parsed)) });
+                      }
+                    }}
                     className="w-20 px-3 py-2 rounded-xl bg-black/65 border border-white/25 text-white font-mono-tech text-sm"
                   />
                   <span className="text-xs font-mono-tech text-white/60">sec</span>
                 </div>
               </div>
               <p className="text-[11px] text-white/60">
-                Applies to every question in Round 1. Questions auto-advance when this timer hits 0.
+                Click a preset (saves immediately) or type a custom value and click Save below.
               </p>
             </div>
 
@@ -437,7 +501,10 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               <input
                 type="text"
                 value={r2.title}
-                onChange={(e) => setR2({ ...r2, title: e.target.value })}
+                onChange={(e) => {
+                  setR2Dirty(true);
+                  setR2({ ...r2, title: e.target.value });
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-black/55 border border-white/20 text-white text-sm"
               />
             </div>
@@ -446,7 +513,10 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               <textarea
                 rows={2}
                 value={r2.description}
-                onChange={(e) => setR2({ ...r2, description: e.target.value })}
+                onChange={(e) => {
+                  setR2Dirty(true);
+                  setR2({ ...r2, description: e.target.value });
+                }}
                 className="w-full px-3.5 py-2 rounded-xl bg-black/55 border border-white/20 text-white text-sm"
               />
             </div>
