@@ -19,11 +19,13 @@ import { Round1Leaderboard } from '../components/Round1Leaderboard';
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { useGame } from '../context/GameContext';
 import {
+  extractSnapshotEntry,
+  getAttemptBreakdown,
   getOrCreateQuizAttempt,
+  getQuestionsByCategory,
   markQuestionNotAnswered,
   saveQuizAnswer,
   submitQuizAttempt,
-  subscribeQuizQuestions,
   subscribeTeamQuizAttempt,
 } from '../services/quizService';
 import type { QuizAttempt, QuizOptionKey, QuizQuestion } from '../types/game';
@@ -77,8 +79,6 @@ export const Round1QuizPage: React.FC = () => {
   const category = team?.quizCategory ?? null;
   const catLabel = category === 'second_year' ? 'Second Year' : 'First Year';
 
-  const [rawQuestions, setRawQuestions] = useState<QuizQuestion[]>([]);
-  const [questionsLoaded, setQuestionsLoaded] = useState(false);
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState<number>(perQuestionSec);
@@ -86,17 +86,35 @@ export const Round1QuizPage: React.FC = () => {
   const [advancingNote, setAdvancingNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
   const autoSubmittedRef = useRef(false);
   const resumedIndexRef = useRef(false);
   const latestAttemptRef = useRef<QuizAttempt | null>(null);
   const questionDeadlineRef = useRef<number | null>(null);
   const pausedRemainingMsRef = useRef<number | null>(null);
   const activeQuestionKeyRef = useRef<string | null>(null);
-  const timeoutHandledForIdRef = useRef<string | null>(null);
+  const handledExpiryForIdRef = useRef<string | null>(null);
+  const pendingAdvanceTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (pendingAdvanceTimerRef.current !== null) {
+        window.clearTimeout(pendingAdvanceTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     latestAttemptRef.current = attempt;
   }, [attempt]);
+
+  const rawQuestions = useMemo(() => {
+    if (!category) return [];
+    const limit = roundSettings.round1.totalQuestions || 30;
+    return getQuestionsByCategory(category).slice(0, limit);
+  }, [category, roundSettings.round1.totalQuestions]);
 
   const questions = useMemo(
     () => shuffleQuestionsForTeam(rawQuestions, team?.id ?? 'default'),
@@ -126,17 +144,6 @@ export const Round1QuizPage: React.FC = () => {
     }
   }, [loading, team, r1Status, isCategoryLocked, attempt?.completed, navigate]);
 
-  // Subscribe to quiz questions from Supabase filtered by participant's locked category
-  useEffect(() => {
-    if (!category) return;
-    const unsub = subscribeQuizQuestions((list) => {
-      const limit = roundSettings.round1.totalQuestions || 30;
-      setRawQuestions(list.slice(0, limit));
-      setQuestionsLoaded(true);
-    }, category);
-    return () => unsub();
-  }, [category, roundSettings.round1.totalQuestions]);
-
   // Subscribe / initialize team's single QuizAttempt for their locked category
   useEffect(() => {
     if (!team || !category) return;
@@ -146,12 +153,8 @@ export const Round1QuizPage: React.FC = () => {
       }
     });
 
-    if (isActive && questionsLoaded) {
-      getOrCreateQuizAttempt(
-        team,
-        questions.length || roundSettings.round1.totalQuestions,
-        category
-      )
+    if (isActive && questions.length > 0) {
+      getOrCreateQuizAttempt(team, questions.length, category)
         .then((att) => setAttempt(att))
         .catch((err) => {
           setError(err instanceof Error ? err.message : 'Unable to initialize quiz session.');
@@ -159,7 +162,7 @@ export const Round1QuizPage: React.FC = () => {
     }
 
     return () => unsubAttempt();
-  }, [team, category, isActive, questionsLoaded, questions.length, roundSettings.round1.totalQuestions]);
+  }, [team, category, isActive, questions.length]);
 
   // On initial load / refresh, jump directly to first unvisited question (no backtracking / no skipping)
   useEffect(() => {
@@ -198,16 +201,38 @@ export const Round1QuizPage: React.FC = () => {
   }, [attempt, isEnded, questions, r1Timer.startedAt, globalEventState.round1StartedAt]);
 
   const currentQuestion = questions[currentIndex] ?? null;
-  const currentAnswerVal =
-    currentQuestion && attempt ? attempt.answersSnapshot[currentQuestion.id] : undefined;
-  const hasCurrentAnswer = Boolean(currentAnswerVal);
-  const isPickedOption =
-    currentAnswerVal === 'A' ||
-    currentAnswerVal === 'B' ||
-    currentAnswerVal === 'C' ||
-    currentAnswerVal === 'D';
+  const currentEntry = extractSnapshotEntry(
+    currentQuestion && attempt ? attempt.answersSnapshot[currentQuestion.id] : undefined,
+    currentQuestion ?? undefined
+  );
+  const hasCurrentAnswer = Boolean(currentEntry);
+  const isPickedOption = Boolean(currentEntry && currentEntry.status !== 'not_answered');
 
-  // Per-question countdown loop (stops immediately once answered, resets cleanly on every new question)
+  const moveNextOrSubmit = async (workingAttempt: QuizAttempt, indexAtTrigger: number) => {
+    if (!mountedRef.current || workingAttempt.completed) return;
+    if (indexAtTrigger < questions.length - 1) {
+      soundEngine.playClick();
+      setAdvancingNote(null);
+      setCurrentIndex(indexAtTrigger + 1);
+    } else if (!autoSubmittedRef.current) {
+      autoSubmittedRef.current = true;
+      const elapsedSec = Math.max(1, Math.round((Date.now() - workingAttempt.startedAt) / 1000));
+      try {
+        const done = await submitQuizAttempt(workingAttempt, questions, elapsedSec);
+        if (mountedRef.current) {
+          setAttempt(done);
+          latestAttemptRef.current = done;
+          soundEngine.playHeistSubmit();
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
+        }
+      }
+    }
+  };
+
+  // Per-question countdown loop (no overall quiz timer; resets cleanly for every question)
   useEffect(() => {
     if (!isActive || !attempt || attempt.completed || !currentQuestion || isEnded) {
       return;
@@ -215,7 +240,7 @@ export const Round1QuizPage: React.FC = () => {
 
     if (activeQuestionKeyRef.current !== currentQuestion.id) {
       activeQuestionKeyRef.current = currentQuestion.id;
-      timeoutHandledForIdRef.current = null;
+      handledExpiryForIdRef.current = null;
       pausedRemainingMsRef.current = null;
       questionDeadlineRef.current = Date.now() + perQuestionSec * 1000;
       setSecondsLeft(perQuestionSec);
@@ -260,7 +285,7 @@ export const Round1QuizPage: React.FC = () => {
     perQuestionSec,
   ]);
 
-  // Case 1: User answered before timer ends -> show feedback for 2.5s then auto-advance (discard remaining timer)
+  // Case 1: User answered before timer ends -> show feedback for 2.5s then auto-advance (non-cancellable by polling)
   useEffect(() => {
     if (
       !isActive ||
@@ -271,52 +296,28 @@ export const Round1QuizPage: React.FC = () => {
     ) {
       return;
     }
+    if (handledExpiryForIdRef.current === currentQuestion.id) return;
 
-    timeoutHandledForIdRef.current = currentQuestion.id;
+    handledExpiryForIdRef.current = currentQuestion.id;
+    const indexAtTrigger = currentIndex;
     setAdvancingNote(
-      currentIndex < questions.length - 1
+      indexAtTrigger < questions.length - 1
         ? 'Next question in 2.5s...'
         : 'Submitting quiz in 2.5s...'
     );
 
-    const targetQuestionId = currentQuestion.id;
-    const timerId = window.setTimeout(async () => {
-      if (activeQuestionKeyRef.current !== targetQuestionId) return;
+    if (pendingAdvanceTimerRef.current !== null) {
+      window.clearTimeout(pendingAdvanceTimerRef.current);
+    }
+    pendingAdvanceTimerRef.current = window.setTimeout(() => {
+      pendingAdvanceTimerRef.current = null;
       const workingAttempt = latestAttemptRef.current;
       if (!workingAttempt || workingAttempt.completed) return;
-
-      if (currentIndex < questions.length - 1) {
-        soundEngine.playClick();
-        setAdvancingNote(null);
-        setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1));
-      } else {
-        autoSubmittedRef.current = true;
-        const startRef =
-          r1Timer.startedAt ?? globalEventState.round1StartedAt ?? workingAttempt.startedAt;
-        const elapsedSec = Math.max(1, Math.round((Date.now() - startRef) / 1000));
-        try {
-          const done = await submitQuizAttempt(workingAttempt, questions, elapsedSec);
-          setAttempt(done);
-          soundEngine.playHeistSubmit();
-        } catch (err) {
-          setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
-        }
-      }
+      moveNextOrSubmit(workingAttempt, indexAtTrigger);
     }, 2500);
+  }, [isPickedOption, currentQuestion?.id, currentIndex, questions.length, isActive, isEnded]);
 
-    return () => window.clearTimeout(timerId);
-  }, [
-    isPickedOption,
-    currentQuestion?.id,
-    currentIndex,
-    questions,
-    isActive,
-    isEnded,
-    r1Timer.startedAt,
-    globalEventState.round1StartedAt,
-  ]);
-
-  // Case 2: Timer reaches 0 before user answers -> mark NOT_ANSWERED & auto-advance with fresh timer
+  // Case 2: Timer reaches 0 before user answers -> save NOT_ANSWERED & immediately load next question
   useEffect(() => {
     if (
       !isActive ||
@@ -330,105 +331,49 @@ export const Round1QuizPage: React.FC = () => {
       return;
     }
     if (secondsLeft > 0) return;
-    if (timeoutHandledForIdRef.current === currentQuestion.id) return;
+    if (handledExpiryForIdRef.current === currentQuestion.id) return;
 
-    timeoutHandledForIdRef.current = currentQuestion.id;
-    let cancelled = false;
+    handledExpiryForIdRef.current = currentQuestion.id;
+    const indexAtTrigger = currentIndex;
+    const expiredQuestion = currentQuestion;
 
-    const handleTimeUp = async () => {
+    // Non-cancellable timeout handler so setAttempt() never aborts advancing to the next question
+    (async () => {
       let workingAttempt = latestAttemptRef.current;
       if (!workingAttempt || workingAttempt.completed) return;
 
-      setAdvancingNote('Time is up — Marked as Not Answered...');
+      setAdvancingNote('Time up — Moving to next question...');
       try {
         workingAttempt = await markQuestionNotAnswered(
           workingAttempt,
-          currentQuestion,
+          expiredQuestion,
           questions
         );
-        if (!cancelled) {
+        if (mountedRef.current) {
           setAttempt(workingAttempt);
           latestAttemptRef.current = workingAttempt;
         }
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to record question timeout.');
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to save Not Answered state.');
         }
       }
 
-      // Brief 450ms visual beat at 0 before moving cleanly to next question or submitting
-      await new Promise((resolve) => window.setTimeout(resolve, 450));
-      if (cancelled) return;
-
-      if (currentIndex < questions.length - 1) {
-        soundEngine.playClick();
-        setAdvancingNote(null);
-        setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1));
-      } else {
-        autoSubmittedRef.current = true;
-        const startRef =
-          r1Timer.startedAt ?? globalEventState.round1StartedAt ?? workingAttempt.startedAt;
-        const elapsedSec = Math.max(1, Math.round((Date.now() - startRef) / 1000));
-        try {
-          const done = await submitQuizAttempt(workingAttempt, questions, elapsedSec);
-          if (!cancelled) {
-            setAttempt(done);
-            soundEngine.playHeistSubmit();
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
-          }
-        }
+      if (mountedRef.current) {
+        await moveNextOrSubmit(workingAttempt, indexAtTrigger);
       }
-    };
+    })();
+  }, [secondsLeft, hasCurrentAnswer, isActive, isPaused, isEnded, currentQuestion?.id, currentIndex]);
 
-    handleTimeUp();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    secondsLeft,
-    hasCurrentAnswer,
-    isActive,
-    isPaused,
-    isEnded,
-    currentQuestion,
-    currentIndex,
-    questions,
-    r1Timer.startedAt,
-    globalEventState.round1StartedAt,
-  ]);
-
-  // Compute live & final counts (Answered vs Correct vs Wrong vs Not Answered)
+  // Compute live & final counts cleanly via shared helper
   const breakdown = useMemo(() => {
-    let correct = 0;
-    let wrong = 0;
-    let answered = 0;
-    let notAnswered = 0;
-
-    if (attempt) {
-      for (const q of questions) {
-        const val = attempt.answersSnapshot[q.id];
-        if (!val) continue;
-        if (val === 'NOT_ANSWERED') {
-          notAnswered += 1;
-        } else {
-          answered += 1;
-          if (val === q.correctOption) {
-            correct += 1;
-          } else {
-            wrong += 1;
-          }
-        }
-      }
-      if (attempt.completed) {
-        notAnswered = Math.max(0, questions.length - answered);
-      }
-    }
-
-    return { correct, wrong, answered, notAnswered };
+    const b = getAttemptBreakdown(attempt, questions);
+    return {
+      correct: b.correctCount,
+      wrong: b.wrongCount,
+      answered: b.answeredCount,
+      notAnswered: b.notAnsweredCount,
+    };
   }, [attempt, questions]);
 
   if (loading || !team || !category) {
@@ -742,14 +687,10 @@ export const Round1QuizPage: React.FC = () => {
             !attempt.completed &&
             currentQuestion &&
             (() => {
-              const rawSelected = attempt.answersSnapshot[currentQuestion.id];
-              const isOptionPicked =
-                rawSelected === 'A' ||
-                rawSelected === 'B' ||
-                rawSelected === 'C' ||
-                rawSelected === 'D';
-              const isTimedOutNotAnswered = rawSelected === 'NOT_ANSWERED';
-              const isLockedQuestion = Boolean(rawSelected) || secondsLeft <= 0;
+              const rawSelected = currentEntry?.selectedOption ?? null;
+              const isOptionPicked = isPickedOption;
+              const isTimedOutNotAnswered = currentEntry?.status === 'not_answered';
+              const isLockedQuestion = Boolean(currentEntry) || secondsLeft <= 0;
               const isSelectionCorrect =
                 isOptionPicked && rawSelected === currentQuestion.correctOption;
 
@@ -947,11 +888,10 @@ export const Round1QuizPage: React.FC = () => {
               );
             })()}
 
-          {isActive && questionsLoaded && questions.length === 0 && (
+          {isActive && questions.length === 0 && (
             <div className="max-w-lg mx-auto mt-10 glass-panel rounded-3xl p-8 text-center">
               <p className="text-white/80">
-                No questions are currently loaded for Round 1. Ask the organizer to add or seed
-                questions in Admin HQ.
+                No questions are currently loaded for Round 1.
               </p>
             </div>
           )}

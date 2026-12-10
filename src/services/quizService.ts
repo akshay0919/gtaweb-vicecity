@@ -1,28 +1,14 @@
 import { isSupabaseConfigured, supabase } from './supabase';
-import { getDefaultQuestionsForCategory } from '../data/defaultQuizQuestions';
+import { getQuizQuestionsForCategory } from '../data/defaultQuizQuestions';
 import type {
-  QuizAnswerRecord,
   QuizAttempt,
   QuizCategory,
   QuizOptionKey,
   QuizQuestion,
+  QuizSnapshotEntry,
   QuizSnapshotValue,
   TeamDocument,
 } from '../types/game';
-
-interface QuizQuestionRow {
-  id: string;
-  category?: QuizCategory;
-  order_index: number;
-  question: string;
-  option_a: string;
-  option_b: string;
-  option_c: string;
-  option_d: string;
-  correct_option: QuizOptionKey;
-  points: number;
-  created_at: number;
-}
 
 interface QuizAttemptRow {
   id: string;
@@ -39,40 +25,10 @@ interface QuizAttemptRow {
   answers_snapshot: Record<string, QuizSnapshotValue>;
 }
 
-interface QuizAnswerRow {
-  id: string;
-  attempt_id: string;
-  team_id: string;
-  question_id: string;
-  category?: QuizCategory;
-  selected_option: QuizOptionKey;
-  is_correct: boolean;
-  updated_at: number;
-}
-
-const LOCAL_QUESTIONS_KEY = 'gta_vice_quiz_questions_v1';
 const LOCAL_ATTEMPTS_KEY = 'gta_vice_quiz_attempts_v1';
-const LOCAL_ANSWERS_KEY = 'gta_vice_quiz_answers_v1';
-const LOCAL_QUESTIONS_EVENT = 'gta-local-quiz-questions-updated';
 const LOCAL_ATTEMPTS_EVENT = 'gta-local-quiz-attempts-updated';
 
 let quizSeq = 0;
-
-function mapQuestionRow(row: QuizQuestionRow): QuizQuestion {
-  return {
-    id: row.id,
-    category: row.category ?? 'first_year',
-    orderIndex: Number(row.order_index ?? 0),
-    question: row.question,
-    optionA: row.option_a,
-    optionB: row.option_b,
-    optionC: row.option_c,
-    optionD: row.option_d,
-    correctOption: row.correct_option,
-    points: Number(row.points ?? 100),
-    createdAt: Number(row.created_at ?? Date.now()),
-  };
-}
 
 function mapAttemptRow(row: QuizAttemptRow): QuizAttempt {
   return {
@@ -91,72 +47,6 @@ function mapAttemptRow(row: QuizAttemptRow): QuizAttempt {
   };
 }
 
-function mapAnswerRow(row: QuizAnswerRow): QuizAnswerRecord {
-  return {
-    id: row.id,
-    attemptId: row.attempt_id,
-    teamId: row.team_id,
-    questionId: row.question_id,
-    category: row.category ?? 'first_year',
-    selectedOption: row.selected_option,
-    isCorrect: Boolean(row.is_correct),
-    updatedAt: Number(row.updated_at),
-  };
-}
-
-function readLocalQuestions(): QuizQuestion[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_QUESTIONS_KEY);
-    if (!raw) {
-      const now = Date.now();
-      const firstYearSeed: QuizQuestion[] = getDefaultQuestionsForCategory('first_year').map(
-        (q, idx) => ({
-          id: `q_fy_${idx + 1}`,
-          category: 'first_year',
-          orderIndex: q.orderIndex,
-          question: q.question,
-          optionA: q.optionA,
-          optionB: q.optionB,
-          optionC: q.optionC,
-          optionD: q.optionD,
-          correctOption: q.correctOption,
-          points: q.points,
-          createdAt: now + idx,
-        })
-      );
-      const secondYearSeed: QuizQuestion[] = getDefaultQuestionsForCategory('second_year').map(
-        (q, idx) => ({
-          id: `q_sy_${idx + 1}`,
-          category: 'second_year',
-          orderIndex: q.orderIndex,
-          question: q.question,
-          optionA: q.optionA,
-          optionB: q.optionB,
-          optionC: q.optionC,
-          optionD: q.optionD,
-          correctOption: q.correctOption,
-          points: q.points,
-          createdAt: now + 100 + idx,
-        })
-      );
-      const seeded = [...firstYearSeed, ...secondYearSeed];
-      localStorage.setItem(LOCAL_QUESTIONS_KEY, JSON.stringify(seeded));
-      return seeded;
-    }
-    return (JSON.parse(raw) as QuizQuestion[]).map((q) => ({
-      ...q,
-      category: q.category ?? 'first_year',
-    }));
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalQuestions(list: QuizQuestion[]): void {
-  localStorage.setItem(LOCAL_QUESTIONS_KEY, JSON.stringify(list));
-  window.dispatchEvent(new Event(LOCAL_QUESTIONS_EVENT));
-}
-
 function readLocalAttempts(): Record<string, QuizAttempt> {
   try {
     const raw = localStorage.getItem(LOCAL_ATTEMPTS_KEY);
@@ -171,250 +61,98 @@ function writeLocalAttempts(map: Record<string, QuizAttempt>): void {
   window.dispatchEvent(new Event(LOCAL_ATTEMPTS_EVENT));
 }
 
-function readLocalAnswers(): QuizAnswerRecord[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_ANSWERS_KEY);
-    return raw ? (JSON.parse(raw) as QuizAnswerRecord[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalAnswers(list: QuizAnswerRecord[]): void {
-  localStorage.setItem(LOCAL_ANSWERS_KEY, JSON.stringify(list));
-}
-
 // ---------------------------------------------------------------------------
-// Questions CRUD & Subscription
+// Code-Driven Question Loading & Snapshot Normalization
 // ---------------------------------------------------------------------------
 
-export function subscribeQuizQuestions(
-  callback: (questions: QuizQuestion[]) => void,
-  category?: QuizCategory
-): () => void {
-  if (isSupabaseConfigured && supabase) {
-    const client = supabase;
-    let active = true;
-    const fetchAll = async () => {
-      let query = client
-        .from('quiz_questions')
-        .select('*')
-        .order('order_index', { ascending: true })
-        .order('created_at', { ascending: true });
-      if (category) {
-        query = query.eq('category', category);
-      }
-      const { data } = await query;
-      if (active) {
-        callback(((data as QuizQuestionRow[] | null) ?? []).map(mapQuestionRow));
-      }
-    };
-    fetchAll();
+export function getQuestionsByCategory(category: QuizCategory): QuizQuestion[] {
+  return getQuizQuestionsForCategory(category);
+}
 
-    const channel = client
-      .channel(`quiz-questions-${category ?? 'all'}-${++quizSeq}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quiz_questions' },
-        () => {
-          fetchAll();
-        }
-      )
-      .subscribe();
-
-    const pollId = window.setInterval(fetchAll, 6000);
-
-    return () => {
-      active = false;
-      window.clearInterval(pollId);
-      client.removeChannel(channel);
+export function extractSnapshotEntry(
+  raw: QuizSnapshotValue | undefined,
+  question?: QuizQuestion
+): QuizSnapshotEntry | null {
+  if (!raw) return null;
+  if (typeof raw === 'object') {
+    return raw;
+  }
+  if (raw === 'NOT_ANSWERED') {
+    return {
+      questionId: question?.id ?? '',
+      selectedOption: null,
+      status: 'not_answered',
+      points: 0,
+      answeredAt: 0,
     };
   }
-
-  const emit = () => {
-    const all = readLocalQuestions();
-    const filtered = category ? all.filter((q) => (q.category ?? 'first_year') === category) : all;
-    const sorted = [...filtered].sort((a, b) => a.orderIndex - b.orderIndex);
-    callback(sorted);
-  };
-  emit();
-  window.addEventListener(LOCAL_QUESTIONS_EVENT, emit);
-  window.addEventListener('storage', emit);
-  return () => {
-    window.removeEventListener(LOCAL_QUESTIONS_EVENT, emit);
-    window.removeEventListener('storage', emit);
+  const isCorrect = question ? raw === question.correctOption : false;
+  return {
+    questionId: question?.id ?? '',
+    selectedOption: raw,
+    status: isCorrect ? 'correct' : 'wrong',
+    points: isCorrect ? question?.points || 100 : 0,
+    answeredAt: 0,
   };
 }
 
-export interface QuizQuestionInput {
-  category: QuizCategory;
-  orderIndex: number;
-  question: string;
-  optionA: string;
-  optionB: string;
-  optionC: string;
-  optionD: string;
-  correctOption: QuizOptionKey;
-  points?: number;
+export interface QuizBreakdown {
+  correctCount: number;
+  wrongCount: number;
+  notAnsweredCount: number;
+  answeredCount: number;
+  completedQuestions: number;
 }
 
-export async function addQuizQuestion(input: QuizQuestionInput): Promise<QuizQuestion> {
-  const createdAt = Date.now();
-  const points = input.points ?? 100;
-
-  if (isSupabaseConfigured && supabase) {
-    const { data, error } = await supabase
-      .from('quiz_questions')
-      .insert({
-        category: input.category,
-        order_index: input.orderIndex,
-        question: input.question.trim(),
-        option_a: input.optionA.trim(),
-        option_b: input.optionB.trim(),
-        option_c: input.optionC.trim(),
-        option_d: input.optionD.trim(),
-        correct_option: input.correctOption,
-        points,
-        created_at: createdAt,
-      })
-      .select()
-      .single<QuizQuestionRow>();
-    if (error) throw new Error(error.message);
-    return mapQuestionRow(data);
-  }
-
-  const list = readLocalQuestions();
-  const next: QuizQuestion = {
-    id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    category: input.category,
-    orderIndex: input.orderIndex,
-    question: input.question.trim(),
-    optionA: input.optionA.trim(),
-    optionB: input.optionB.trim(),
-    optionC: input.optionC.trim(),
-    optionD: input.optionD.trim(),
-    correctOption: input.correctOption,
-    points,
-    createdAt,
-  };
-  list.push(next);
-  writeLocalQuestions(list);
-  return next;
-}
-
-export async function updateQuizQuestion(
-  id: string,
-  input: QuizQuestionInput
-): Promise<QuizQuestion> {
-  const points = input.points ?? 100;
-
-  if (isSupabaseConfigured && supabase) {
-    const { data, error } = await supabase
-      .from('quiz_questions')
-      .update({
-        category: input.category,
-        order_index: input.orderIndex,
-        question: input.question.trim(),
-        option_a: input.optionA.trim(),
-        option_b: input.optionB.trim(),
-        option_c: input.optionC.trim(),
-        option_d: input.optionD.trim(),
-        correct_option: input.correctOption,
-        points,
-      })
-      .eq('id', id)
-      .select()
-      .single<QuizQuestionRow>();
-    if (error) throw new Error(error.message);
-    return mapQuestionRow(data);
-  }
-
-  const list = readLocalQuestions();
-  let updated: QuizQuestion | null = null;
-  const nextList = list.map((q) => {
-    if (q.id !== id) return q;
-    updated = {
-      ...q,
-      category: input.category,
-      orderIndex: input.orderIndex,
-      question: input.question.trim(),
-      optionA: input.optionA.trim(),
-      optionB: input.optionB.trim(),
-      optionC: input.optionC.trim(),
-      optionD: input.optionD.trim(),
-      correctOption: input.correctOption,
-      points,
+export function getAttemptBreakdown(
+  attempt: QuizAttempt | null | undefined,
+  questions: QuizQuestion[]
+): QuizBreakdown {
+  if (!attempt) {
+    return {
+      correctCount: 0,
+      wrongCount: 0,
+      notAnsweredCount: 0,
+      answeredCount: 0,
+      completedQuestions: 0,
     };
-    return updated;
-  });
-  writeLocalQuestions(nextList);
-  if (!updated) throw new Error('Question not found.');
-  return updated;
-}
-
-export async function deleteQuizQuestion(id: string): Promise<void> {
-  if (isSupabaseConfigured && supabase) {
-    const { error } = await supabase.from('quiz_questions').delete().eq('id', id);
-    if (error) throw new Error(error.message);
-    return;
-  }
-  const list = readLocalQuestions().filter((q) => q.id !== id);
-  writeLocalQuestions(list);
-}
-
-export async function seedDefaultQuizQuestions(category: QuizCategory = 'first_year'): Promise<number> {
-  const seedList = getDefaultQuestionsForCategory(category);
-
-  if (isSupabaseConfigured && supabase) {
-    const { count } = await supabase
-      .from('quiz_questions')
-      .select('id', { count: 'exact', head: true })
-      .eq('category', category);
-    if ((count ?? 0) > 0) return 0;
-
-    const now = Date.now();
-    const rows = seedList.map((q, idx) => ({
-      category,
-      order_index: q.orderIndex,
-      question: q.question,
-      option_a: q.optionA,
-      option_b: q.optionB,
-      option_c: q.optionC,
-      option_d: q.optionD,
-      correct_option: q.correctOption,
-      points: q.points,
-      created_at: now + idx,
-    }));
-    const { error } = await supabase.from('quiz_questions').insert(rows);
-    if (error) throw new Error(error.message);
-    return rows.length;
   }
 
-  const existing = readLocalQuestions();
-  const hasCat = existing.some((q) => (q.category ?? 'first_year') === category);
-  if (hasCat) return 0;
+  let correctCount = 0;
+  let wrongCount = 0;
+  let notAnsweredCount = 0;
+  let answeredCount = 0;
 
-  const now = Date.now();
-  const added: QuizQuestion[] = seedList.map((q, idx) => ({
-    id: `q_${category}_${now}_${idx}`,
-    category,
-    orderIndex: q.orderIndex,
-    question: q.question,
-    optionA: q.optionA,
-    optionB: q.optionB,
-    optionC: q.optionC,
-    optionD: q.optionD,
-    correctOption: q.correctOption,
-    points: q.points,
-    createdAt: now + idx,
-  }));
-  writeLocalQuestions([...existing, ...added]);
-  return added.length;
+  const qMap = new Map<string, QuizQuestion>();
+  questions.forEach((q) => qMap.set(q.id, q));
+
+  for (const [qId, rawVal] of Object.entries(attempt.answersSnapshot || {})) {
+    const q = qMap.get(qId);
+    const entry = extractSnapshotEntry(rawVal, q);
+    if (!entry) continue;
+    if (entry.status === 'not_answered') {
+      notAnsweredCount += 1;
+    } else if (entry.status === 'correct') {
+      correctCount += 1;
+      answeredCount += 1;
+    } else {
+      wrongCount += 1;
+      answeredCount += 1;
+    }
+  }
+
+  if (attempt.completed && questions.length > 0) {
+    notAnsweredCount = Math.max(0, questions.length - answeredCount);
+  }
+
+  return {
+    correctCount,
+    wrongCount,
+    notAnsweredCount,
+    answeredCount,
+    completedQuestions: attempt.completed ? questions.length : answeredCount + notAnsweredCount,
+  };
 }
-
-// ---------------------------------------------------------------------------
-// Participant Quiz Attempt & Auto-save
-// ---------------------------------------------------------------------------
 
 export function computeQuizScore(
   answers: Record<string, QuizSnapshotValue>,
@@ -422,12 +160,17 @@ export function computeQuizScore(
 ): number {
   let score = 0;
   for (const q of questions) {
-    if (answers[q.id] === q.correctOption) {
+    const entry = extractSnapshotEntry(answers[q.id], q);
+    if (entry?.status === 'correct') {
       score += q.points || 100;
     }
   }
   return score;
 }
+
+// ---------------------------------------------------------------------------
+// Participant Quiz Attempt & Result Persistence (Supabase stores results only)
+// ---------------------------------------------------------------------------
 
 export async function getOrCreateQuizAttempt(
   team: TeamDocument,
@@ -463,7 +206,6 @@ export async function getOrCreateQuizAttempt(
       .select()
       .single<QuizAttemptRow>();
     if (insertErr) {
-      // Handle race condition if unique team_id already inserted
       const { data: retry } = await supabase
         .from('quiz_attempts')
         .select('*')
@@ -558,29 +300,22 @@ export async function saveQuizAnswer(
     throw new Error('Quiz already submitted. Editing is locked.');
   }
 
+  const isCorrect = selectedOption === question.correctOption;
+  const entry: QuizSnapshotEntry = {
+    questionId: question.id,
+    selectedOption,
+    status: isCorrect ? 'correct' : 'wrong',
+    points: isCorrect ? question.points || 100 : 0,
+    answeredAt: Date.now(),
+  };
+
   const nextSnapshot: Record<string, QuizSnapshotValue> = {
     ...attempt.answersSnapshot,
-    [question.id]: selectedOption,
+    [question.id]: entry,
   };
   const nextScore = computeQuizScore(nextSnapshot, allQuestions);
-  const now = Date.now();
-  const isCorrect = selectedOption === question.correctOption;
 
   if (isSupabaseConfigured && supabase) {
-    const { error: ansErr } = await supabase.from('quiz_answers').upsert(
-      {
-        attempt_id: attempt.id,
-        team_id: attempt.teamId,
-        question_id: question.id,
-        category: attempt.category,
-        selected_option: selectedOption,
-        is_correct: isCorrect,
-        updated_at: now,
-      },
-      { onConflict: 'attempt_id,question_id' }
-    );
-    if (ansErr) throw new Error(ansErr.message);
-
     const { data: updatedRow, error: attErr } = await supabase
       .from('quiz_attempts')
       .update({
@@ -595,24 +330,6 @@ export async function saveQuizAnswer(
     if (attErr) throw new Error(attErr.message);
     return mapAttemptRow(updatedRow);
   }
-
-  const answers = readLocalAnswers();
-  const idx = answers.findIndex(
-    (a) => a.attemptId === attempt.id && a.questionId === question.id
-  );
-  const record: QuizAnswerRecord = {
-    id: idx >= 0 ? answers[idx].id : `ans_${attempt.id}_${question.id}`,
-    attemptId: attempt.id,
-    teamId: attempt.teamId,
-    questionId: question.id,
-    category: attempt.category,
-    selectedOption,
-    isCorrect,
-    updatedAt: now,
-  };
-  if (idx >= 0) answers[idx] = record;
-  else answers.push(record);
-  writeLocalAnswers(answers);
 
   const attempts = readLocalAttempts();
   const nextAttempt: QuizAttempt = {
@@ -635,9 +352,17 @@ export async function markQuestionNotAnswered(
     return attempt;
   }
 
+  const entry: QuizSnapshotEntry = {
+    questionId: question.id,
+    selectedOption: null,
+    status: 'not_answered',
+    points: 0,
+    answeredAt: Date.now(),
+  };
+
   const nextSnapshot: Record<string, QuizSnapshotValue> = {
     ...attempt.answersSnapshot,
-    [question.id]: 'NOT_ANSWERED',
+    [question.id]: entry,
   };
   const nextScore = computeQuizScore(nextSnapshot, allQuestions);
 
@@ -712,7 +437,7 @@ export async function submitQuizAttempt(
 }
 
 // ---------------------------------------------------------------------------
-// Admin Quiz Analytics & Controls
+// Admin Quiz Analytics & Leaderboard Subscriptions
 // ---------------------------------------------------------------------------
 
 export function subscribeAllQuizAttempts(
@@ -808,27 +533,6 @@ export async function deleteQuizAttempt(attemptId: string): Promise<void> {
   }
 }
 
-export async function setAllQuestionsPoints(
-  points = 100,
-  category?: QuizCategory
-): Promise<void> {
-  if (isSupabaseConfigured && supabase) {
-    let query = supabase.from('quiz_questions').update({ points });
-    if (category) {
-      query = query.eq('category', category);
-    } else {
-      query = query.neq('id', '00000000-0000-0000-0000-000000000000');
-    }
-    const { error } = await query;
-    if (error) throw new Error(error.message);
-    return;
-  }
-  const list = readLocalQuestions().map((q) =>
-    !category || (q.category ?? 'first_year') === category ? { ...q, points } : q
-  );
-  writeLocalQuestions(list);
-}
-
 export async function clearAllQuizAttempts(category?: QuizCategory): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     let query = supabase.from('quiz_attempts').delete();
@@ -842,28 +546,13 @@ export async function clearAllQuizAttempts(category?: QuizCategory): Promise<voi
     return;
   }
   if (!category) {
-    writeLocalAnswers([]);
     writeLocalAttempts({});
     return;
   }
-  const nextAnswers = readLocalAnswers().filter((a) => (a.category ?? 'first_year') !== category);
-  writeLocalAnswers(nextAnswers);
   const attempts = readLocalAttempts();
   const kept: Record<string, QuizAttempt> = {};
   Object.entries(attempts).forEach(([id, att]) => {
     if ((att.category ?? 'first_year') !== category) kept[id] = att;
   });
   writeLocalAttempts(kept);
-}
-
-export async function fetchAttemptAnswers(attemptId: string): Promise<QuizAnswerRecord[]> {
-  if (isSupabaseConfigured && supabase) {
-    const { data, error } = await supabase
-      .from('quiz_answers')
-      .select('*')
-      .eq('attempt_id', attemptId);
-    if (error) throw new Error(error.message);
-    return ((data as QuizAnswerRow[] | null) ?? []).map(mapAnswerRow);
-  }
-  return readLocalAnswers().filter((a) => a.attemptId === attemptId);
 }

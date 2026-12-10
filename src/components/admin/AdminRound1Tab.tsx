@@ -3,24 +3,20 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  Edit3,
   Eye,
   GraduationCap,
   Lock,
   Pause,
   Play,
-  Plus,
   Rocket,
   RotateCcw,
   Save,
   Search,
-  Sparkles,
   Square,
   Trash2,
   Unlock,
   X,
 } from 'lucide-react';
-import { useServerRoundCountdown } from '../../hooks/useCountdown';
 import {
   endRoundTimer,
   pauseRoundTimer,
@@ -29,22 +25,17 @@ import {
   startRoundTimer,
 } from '../../services/timerService';
 import {
-  addQuizQuestion,
   clearAllQuizAttempts,
   deleteQuizAttempt,
-  deleteQuizQuestion,
-  seedDefaultQuizQuestions,
-  setAllQuestionsPoints,
+  extractSnapshotEntry,
+  getAttemptBreakdown,
   updateQuizManualAdjustment,
-  updateQuizQuestion,
-  type QuizQuestionInput,
 } from '../../services/quizService';
 import { setRound1CategoryStatus, setRoundControlStatus } from '../../services/eventService';
 import type {
   GlobalEventState,
   QuizAttempt,
   QuizCategory,
-  QuizOptionKey,
   QuizQuestion,
   RoundControlStatus,
   RoundSetting,
@@ -66,18 +57,6 @@ interface AdminRound1TabProps {
   onTimerChange: (next: RoundTimer) => void;
   onError: (msg: string) => void;
 }
-
-const EMPTY_FORM: QuizQuestionInput = {
-  category: 'first_year',
-  orderIndex: 1,
-  question: '',
-  optionA: '',
-  optionB: '',
-  optionC: '',
-  optionD: '',
-  correctOption: 'A',
-  points: 100,
-};
 
 function formatTimeSec(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -108,14 +87,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
   const [manualAdjInput, setManualAdjInput] = useState('0');
   const [savingAdj, setSavingAdj] = useState(false);
 
-  // Question Editor state
-  const [editingQuestion, setEditingQuestion] = useState<QuizQuestion | null>(null);
-  const [questionModalOpen, setQuestionModalOpen] = useState(false);
-  const [qForm, setQForm] = useState<QuizQuestionInput>(EMPTY_FORM);
-  const [savingQuestion, setSavingQuestion] = useState(false);
-
   const r1Status = globalEventState.round1Status;
-  const r1Clock = useServerRoundCountdown(round1Timer);
 
   const categoryQuestions = useMemo(
     () => questions.filter((q) => (q.category ?? 'first_year') === activeCategory),
@@ -306,57 +278,6 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const openAddQuestion = () => {
-    soundEngine.playClick();
-    setEditingQuestion(null);
-    setQForm({
-      ...EMPTY_FORM,
-      category: activeCategory,
-      orderIndex: categoryQuestions.length + 1,
-    });
-    setQuestionModalOpen(true);
-  };
-
-  const openEditQuestion = (q: QuizQuestion) => {
-    soundEngine.playClick();
-    setEditingQuestion(q);
-    setQForm({
-      category: q.category ?? activeCategory,
-      orderIndex: q.orderIndex,
-      question: q.question,
-      optionA: q.optionA,
-      optionB: q.optionB,
-      optionC: q.optionC,
-      optionD: q.optionD,
-      correctOption: q.correctOption,
-      points: q.points,
-    });
-    setQuestionModalOpen(true);
-  };
-
-  const handleSaveQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!qForm.question.trim() || !qForm.optionA.trim() || !qForm.optionB.trim()) {
-      onError('Please fill in the question and all 4 options.');
-      return;
-    }
-    setSavingQuestion(true);
-    try {
-      if (editingQuestion) {
-        await updateQuizQuestion(editingQuestion.id, qForm);
-      } else {
-        await addQuizQuestion(qForm);
-      }
-      setQuestionModalOpen(false);
-      soundEngine.playClick();
-    } catch (err) {
-      soundEngine.playError();
-      onError(err instanceof Error ? err.message : 'Failed to save question.');
-    } finally {
-      setSavingQuestion(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Round 1 Command Bar */}
@@ -366,10 +287,10 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             <Clock className="w-5 h-5 text-[#00f5d4]" />
             <div>
               <div className="text-[10px] font-mono-tech uppercase tracking-widest text-white/55">
-                Round 1 Clock
+                Per Question Timer
               </div>
               <div className="font-mono-tech text-2xl font-bold text-white leading-none">
-                {r1Clock.isEnded || r1Clock.isExpired ? '00:00' : r1Clock.formatted}
+                {round1Setting.perQuestionSeconds ?? 60}s / Q
               </div>
             </div>
           </div>
@@ -693,53 +614,8 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             )}
           </div>
         ) : (
-          <div className="flex flex-wrap items-center gap-2.5">
-            {categoryQuestions.length === 0 && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await seedDefaultQuizQuestions(activeCategory);
-                    soundEngine.playMissionComplete();
-                  } catch (err) {
-                    onError(err instanceof Error ? err.message : 'Failed to seed questions.');
-                  }
-                }}
-                className="vice-btn-cyan px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  Seed 30 {activeCategory === 'second_year' ? 'Second Year' : 'First Year'} Questions
-                </span>
-              </button>
-            )}
-            {categoryQuestions.some((q) => q.points !== 100) && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await setAllQuestionsPoints(100, activeCategory);
-                    soundEngine.playMissionComplete();
-                  } catch (err) {
-                    onError(
-                      err instanceof Error ? err.message : 'Failed to set all questions to 100 pts.'
-                    );
-                  }
-                }}
-                className="vice-btn-cyan px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Set All = 100 pts</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={openAddQuestion}
-              className="vice-btn-primary px-4 py-2 rounded-xl text-sm font-bold text-white flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Question</span>
-            </button>
+          <div className="text-xs font-mono-tech text-[#00f5d4] px-3 py-1.5 rounded-xl bg-[#00f5d4]/10 border border-[#00f5d4]/30">
+            Code Bank: {activeCategory === 'second_year' ? 'src/data/secondYearQuestions.ts' : 'src/data/firstYearQuestions.ts'}
           </div>
         )}
       </div>
@@ -764,6 +640,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               <tbody className="divide-y divide-white/10 text-sm">
                 {rankedAttempts.map((att, idx) => {
                   const finalScore = att.score + (att.manualAdjustment || 0);
+                  const b = getAttemptBreakdown(att, categoryQuestions);
                   return (
                     <tr key={att.id} className="hover:bg-white/5 transition">
                       <td className="py-3.5 px-4 font-mono-tech font-bold text-[#ffd166]">
@@ -771,7 +648,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-white">{att.teamName}</td>
                       <td className="py-3.5 px-4 font-mono-tech text-[#00f5d4]">
-                        {att.score} / {att.totalQuestions}
+                        {att.score} pts ({b.correctCount}✓ / {b.wrongCount}✗)
                       </td>
                       <td className="py-3.5 px-4 font-mono-tech text-[#ff7b00]">
                         {att.manualAdjustment || 0}
@@ -843,7 +720,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
         </div>
       )}
 
-      {/* Question Bank List */}
+      {/* Question Bank List (Code-Driven) */}
       {subTab === 'questions' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {categoryQuestions.map((q, idx) => (
@@ -856,31 +733,6 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                   <span className="px-2.5 py-0.5 rounded-full bg-[#ff2a85]/20 border border-[#ff2a85]/45 text-[11px] font-mono-tech text-[#ff8ec0]">
                     Q{idx + 1} • Correct: {q.correctOption} • {q.points} pt
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openEditQuestion(q)}
-                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/80 cursor-pointer"
-                      title="Edit Question"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await deleteQuizQuestion(q.id);
-                          soundEngine.playClick();
-                        } catch (err) {
-                          onError(err instanceof Error ? err.message : 'Failed to delete question.');
-                        }
-                      }}
-                      className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 cursor-pointer"
-                      title="Delete Question"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
                 </div>
                 <p className="text-sm font-semibold text-white">{q.question}</p>
               </div>
@@ -978,13 +830,14 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             {/* Question-by-question breakdown */}
             <div className="space-y-2.5">
               {categoryQuestions.map((q, idx) => {
-                const picked = inspectedAttempt.answersSnapshot[q.id];
-                const isCorrect = picked === q.correctOption;
+                const entry = extractSnapshotEntry(inspectedAttempt.answersSnapshot[q.id], q);
+                const isCorrect = entry?.status === 'correct';
+                const isNotAnswered = entry?.status === 'not_answered';
                 return (
                   <div
                     key={q.id}
                     className={`p-3.5 rounded-2xl border text-xs ${
-                      !picked
+                      !entry || isNotAnswered
                         ? 'bg-black/30 border-white/10 text-white/60'
                         : isCorrect
                           ? 'bg-emerald-500/10 border-emerald-400/40 text-emerald-100'
@@ -996,8 +849,13 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                         {idx + 1}. {q.question}
                       </span>
                       <span className="font-mono-tech font-bold shrink-0">
-                        Picked: {picked === 'NOT_ANSWERED' ? 'Not Answered' : (picked ?? '—')} |
-                        Correct: {q.correctOption}
+                        Picked:{' '}
+                        {!entry
+                          ? '—'
+                          : isNotAnswered
+                            ? 'Not Answered'
+                            : entry.selectedOption ?? '—'}{' '}
+                        | Correct: {q.correctOption}
                       </span>
                     </div>
                   </div>
@@ -1005,126 +863,6 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               })}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Add / Edit Question Modal */}
-      {questionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <form
-            onSubmit={handleSaveQuestion}
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto glass-panel-pink rounded-3xl p-6 sm:p-8 space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h2 className="font-display text-3xl text-white tracking-wider">
-                {editingQuestion ? 'Edit' : 'Add'} {activeCategory === 'second_year' ? 'Second Year' : 'First Year'} Question
-              </h2>
-              <button
-                type="button"
-                onClick={() => setQuestionModalOpen(false)}
-                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs uppercase text-white/65 mb-1">Order #</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={qForm.orderIndex}
-                  onChange={(e) => setQForm({ ...qForm, orderIndex: Number(e.target.value) || 1 })}
-                  className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/20 text-white font-mono-tech"
-                />
-              </div>
-              <div>
-                <label className="block text-xs uppercase text-white/65 mb-1">Points</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={qForm.points}
-                  onChange={(e) => setQForm({ ...qForm, points: Number(e.target.value) || 100 })}
-                  className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/20 text-white font-mono-tech"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase text-white/65 mb-1">Question</label>
-              <textarea
-                rows={3}
-                required
-                value={qForm.question}
-                onChange={(e) => setQForm({ ...qForm, question: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-black/60 border border-white/20 text-white text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {(
-                [
-                  ['A', 'optionA'],
-                  ['B', 'optionB'],
-                  ['C', 'optionC'],
-                  ['D', 'optionD'],
-                ] as const
-              ).map(([letter, field]) => (
-                <div key={letter}>
-                  <label className="block text-xs uppercase text-white/65 mb-1">
-                    Option {letter}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={qForm[field]}
-                    onChange={(e) => setQForm({ ...qForm, [field]: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/20 text-white text-sm"
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase text-white/65 mb-1.5">
-                Correct Answer
-              </label>
-              <div className="grid grid-cols-4 gap-2">
-                {(['A', 'B', 'C', 'D'] as QuizOptionKey[]).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setQForm({ ...qForm, correctOption: k })}
-                    className={`py-2 rounded-xl border font-mono-tech font-bold cursor-pointer ${
-                      qForm.correctOption === k
-                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                        : 'bg-white/5 border-white/15 text-white/70'
-                    }`}
-                  >
-                    {k}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setQuestionModalOpen(false)}
-                className="px-5 py-2.5 rounded-xl bg-white/10 text-white text-sm cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingQuestion}
-                className="vice-btn-primary px-6 py-2.5 rounded-xl font-display text-xl tracking-wider text-white cursor-pointer"
-              >
-                {savingQuestion ? 'Saving...' : 'Save Question'}
-              </button>
-            </div>
-          </form>
         </div>
       )}
     </div>

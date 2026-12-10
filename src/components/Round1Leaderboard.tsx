@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Crown, Radio, Trophy, XCircle } from 'lucide-react';
-import { subscribeAllQuizAttempts } from '../services/quizService';
+import { getAttemptBreakdown, subscribeAllQuizAttempts } from '../services/quizService';
 import type { QuizAttempt, QuizCategory, QuizQuestion } from '../types/game';
 
 interface Round1LeaderboardProps {
@@ -31,36 +31,14 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
     return () => unsub();
   }, [category]);
 
-  const questionAnswerMap = useMemo(() => {
-    const map = new Map<string, string>();
-    questions.forEach((q) => {
-      map.set(q.id, q.correctOption);
-    });
-    return map;
-  }, [questions]);
-
   const ranked = useMemo<RankedQuizEntry[]>(() => {
     const enriched = attempts.map((attempt) => {
-      let correctCount = 0;
-      let wrongCount = 0;
-      let answeredCount = 0;
-      const entries = Object.entries(attempt.answersSnapshot || {});
-      for (const [qId, selected] of entries) {
-        if (selected === 'NOT_ANSWERED') continue;
-        answeredCount += 1;
-        const expected = questionAnswerMap.get(qId);
-        if (!expected) continue;
-        if (selected === expected) {
-          correctCount += 1;
-        } else {
-          wrongCount += 1;
-        }
-      }
+      const b = getAttemptBreakdown(attempt, questions);
       return {
         attempt,
-        correctCount,
-        wrongCount,
-        answeredCount,
+        correctCount: b.correctCount,
+        wrongCount: b.wrongCount,
+        answeredCount: b.answeredCount,
       };
     });
 
@@ -74,7 +52,7 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
       if (timeA !== timeB) return timeA - timeB;
       return a.attempt.startedAt - b.attempt.startedAt;
     });
-  }, [attempts, questionAnswerMap]);
+  }, [attempts, questions]);
 
   return (
     <aside className="w-full lg:w-80 xl:w-96 shrink-0 glass-panel rounded-3xl border border-white/15 p-4 sm:p-5 flex flex-col lg:h-[640px] xl:h-[680px]">

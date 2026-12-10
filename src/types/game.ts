@@ -103,7 +103,17 @@ export interface RoundTimer {
 // Round 1 Quiz Types
 export type QuizCategory = 'first_year' | 'second_year';
 export type QuizOptionKey = 'A' | 'B' | 'C' | 'D';
-export type QuizSnapshotValue = QuizOptionKey | 'NOT_ANSWERED';
+export type QuizAnswerStatus = 'correct' | 'wrong' | 'not_answered';
+
+export interface QuizSnapshotEntry {
+  questionId: string;
+  selectedOption: QuizOptionKey | null;
+  status: QuizAnswerStatus;
+  points: number;
+  answeredAt: number;
+}
+
+export type QuizSnapshotValue = QuizOptionKey | 'NOT_ANSWERED' | QuizSnapshotEntry;
 
 export interface QuizQuestion {
   id: string;
