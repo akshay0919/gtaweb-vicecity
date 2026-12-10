@@ -1,11 +1,11 @@
 import { isSupabaseConfigured, supabase } from './supabase';
-import { getQuizQuestionsForCategory } from '../data/defaultQuizQuestions';
+import { getCodeQuestionsByCategory } from '../data/defaultQuizQuestions';
 import type {
   QuizAttempt,
   QuizCategory,
   QuizOptionKey,
   QuizQuestion,
-  QuizSnapshotEntry,
+  QuizQuestionResultEntry,
   QuizSnapshotValue,
   TeamDocument,
 } from '../types/game';
@@ -61,98 +61,46 @@ function writeLocalAttempts(map: Record<string, QuizAttempt>): void {
   window.dispatchEvent(new Event(LOCAL_ATTEMPTS_EVENT));
 }
 
-// ---------------------------------------------------------------------------
-// Code-Driven Question Loading & Snapshot Normalization
-// ---------------------------------------------------------------------------
-
-export function getQuestionsByCategory(category: QuizCategory): QuizQuestion[] {
-  return getQuizQuestionsForCategory(category);
-}
-
-export function extractSnapshotEntry(
+export function extractSnapshotResult(
   raw: QuizSnapshotValue | undefined,
-  question?: QuizQuestion
-): QuizSnapshotEntry | null {
-  if (!raw) return null;
-  if (typeof raw === 'object') {
-    return raw;
+  correctOption?: QuizOptionKey
+): {
+  visited: boolean;
+  selectedOption: QuizOptionKey | null;
+  status: 'correct' | 'wrong' | 'not_answered' | null;
+} {
+  if (!raw) {
+    return { visited: false, selectedOption: null, status: null };
   }
-  if (raw === 'NOT_ANSWERED') {
-    return {
-      questionId: question?.id ?? '',
-      selectedOption: null,
-      status: 'not_answered',
-      points: 0,
-      answeredAt: 0,
-    };
-  }
-  const isCorrect = question ? raw === question.correctOption : false;
-  return {
-    questionId: question?.id ?? '',
-    selectedOption: raw,
-    status: isCorrect ? 'correct' : 'wrong',
-    points: isCorrect ? question?.points || 100 : 0,
-    answeredAt: 0,
-  };
-}
-
-export interface QuizBreakdown {
-  correctCount: number;
-  wrongCount: number;
-  notAnsweredCount: number;
-  answeredCount: number;
-  completedQuestions: number;
-}
-
-export function getAttemptBreakdown(
-  attempt: QuizAttempt | null | undefined,
-  questions: QuizQuestion[]
-): QuizBreakdown {
-  if (!attempt) {
-    return {
-      correctCount: 0,
-      wrongCount: 0,
-      notAnsweredCount: 0,
-      answeredCount: 0,
-      completedQuestions: 0,
-    };
-  }
-
-  let correctCount = 0;
-  let wrongCount = 0;
-  let notAnsweredCount = 0;
-  let answeredCount = 0;
-
-  const qMap = new Map<string, QuizQuestion>();
-  questions.forEach((q) => qMap.set(q.id, q));
-
-  for (const [qId, rawVal] of Object.entries(attempt.answersSnapshot || {})) {
-    const q = qMap.get(qId);
-    const entry = extractSnapshotEntry(rawVal, q);
-    if (!entry) continue;
-    if (entry.status === 'not_answered') {
-      notAnsweredCount += 1;
-    } else if (entry.status === 'correct') {
-      correctCount += 1;
-      answeredCount += 1;
-    } else {
-      wrongCount += 1;
-      answeredCount += 1;
+  if (typeof raw === 'string') {
+    if (raw === 'NOT_ANSWERED') {
+      return { visited: true, selectedOption: null, status: 'not_answered' };
     }
+    const status = correctOption ? (raw === correctOption ? 'correct' : 'wrong') : null;
+    return { visited: true, selectedOption: raw, status };
   }
-
-  if (attempt.completed && questions.length > 0) {
-    notAnsweredCount = Math.max(0, questions.length - answeredCount);
-  }
-
   return {
-    correctCount,
-    wrongCount,
-    notAnsweredCount,
-    answeredCount,
-    completedQuestions: attempt.completed ? questions.length : answeredCount + notAnsweredCount,
+    visited: true,
+    selectedOption: raw.selectedOption,
+    status: raw.status,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Static Code Questions Loader (No Supabase query needed)
+// ---------------------------------------------------------------------------
+
+export function subscribeQuizQuestions(
+  callback: (questions: QuizQuestion[]) => void,
+  category?: QuizCategory
+): () => void {
+  callback(getCodeQuestionsByCategory(category));
+  return () => {};
+}
+
+// ---------------------------------------------------------------------------
+// Participant Quiz Results & Progress in Supabase (quiz_attempts only)
+// ---------------------------------------------------------------------------
 
 export function computeQuizScore(
   answers: Record<string, QuizSnapshotValue>,
@@ -160,17 +108,13 @@ export function computeQuizScore(
 ): number {
   let score = 0;
   for (const q of questions) {
-    const entry = extractSnapshotEntry(answers[q.id], q);
-    if (entry?.status === 'correct') {
+    const parsed = extractSnapshotResult(answers[q.id], q.correctOption);
+    if (parsed.selectedOption && parsed.selectedOption === q.correctOption) {
       score += q.points || 100;
     }
   }
   return score;
 }
-
-// ---------------------------------------------------------------------------
-// Participant Quiz Attempt & Result Persistence (Supabase stores results only)
-// ---------------------------------------------------------------------------
 
 export async function getOrCreateQuizAttempt(
   team: TeamDocument,
@@ -301,12 +245,11 @@ export async function saveQuizAnswer(
   }
 
   const isCorrect = selectedOption === question.correctOption;
-  const entry: QuizSnapshotEntry = {
+  const entry: QuizQuestionResultEntry = {
     questionId: question.id,
     selectedOption,
     status: isCorrect ? 'correct' : 'wrong',
     points: isCorrect ? question.points || 100 : 0,
-    answeredAt: Date.now(),
   };
 
   const nextSnapshot: Record<string, QuizSnapshotValue> = {
@@ -352,12 +295,11 @@ export async function markQuestionNotAnswered(
     return attempt;
   }
 
-  const entry: QuizSnapshotEntry = {
+  const entry: QuizQuestionResultEntry = {
     questionId: question.id,
     selectedOption: null,
     status: 'not_answered',
     points: 0,
-    answeredAt: Date.now(),
   };
 
   const nextSnapshot: Record<string, QuizSnapshotValue> = {
@@ -437,7 +379,7 @@ export async function submitQuizAttempt(
 }
 
 // ---------------------------------------------------------------------------
-// Admin Quiz Analytics & Leaderboard Subscriptions
+// Admin Quiz Analytics & Controls
 // ---------------------------------------------------------------------------
 
 export function subscribeAllQuizAttempts(

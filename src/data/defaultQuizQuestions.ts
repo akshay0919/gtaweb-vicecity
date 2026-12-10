@@ -1,16 +1,13 @@
-import { firstYearQuestions, type StaticQuizQuestion } from './firstYearQuestions';
-import { secondYearQuestions } from './secondYearQuestions';
+import { FIRST_YEAR_QUESTIONS, type StaticQuizQuestion } from './firstYearQuestions';
+import { SECOND_YEAR_QUESTIONS } from './secondYearQuestions';
 import type { QuizCategory, QuizOptionKey, QuizQuestion } from '../types/game';
 
-const OPTION_KEYS: readonly QuizOptionKey[] = ['A', 'B', 'C', 'D'];
+const OPTION_KEYS: QuizOptionKey[] = ['A', 'B', 'C', 'D'];
+export const QUESTION_POINTS = 100;
 
-export function mapStaticQuestionsToQuizQuestions(
-  list: StaticQuizQuestion[],
-  category: QuizCategory
-): QuizQuestion[] {
-  const prefix = category === 'second_year' ? 'sy' : 'fy';
-  return list.map((q) => ({
-    id: `${prefix}_${q.id}`,
+function toQuizQuestion(q: StaticQuizQuestion, category: QuizCategory): QuizQuestion {
+  return {
+    id: String(q.id),
     category,
     orderIndex: q.id,
     question: q.question,
@@ -19,23 +16,21 @@ export function mapStaticQuestionsToQuizQuestions(
     optionC: q.options[2],
     optionD: q.options[3],
     correctOption: OPTION_KEYS[q.correctAnswer] ?? 'A',
-    points: 100,
+    points: QUESTION_POINTS,
     createdAt: q.id,
-  }));
+  };
 }
 
-export const DEFAULT_FIRST_YEAR_QUESTIONS: QuizQuestion[] = mapStaticQuestionsToQuizQuestions(
-  firstYearQuestions,
-  'first_year'
+export const CODE_FIRST_YEAR_QUESTIONS: QuizQuestion[] = FIRST_YEAR_QUESTIONS.map((q) =>
+  toQuizQuestion(q, 'first_year')
 );
 
-export const DEFAULT_SECOND_YEAR_QUESTIONS: QuizQuestion[] = mapStaticQuestionsToQuizQuestions(
-  secondYearQuestions,
-  'second_year'
+export const CODE_SECOND_YEAR_QUESTIONS: QuizQuestion[] = SECOND_YEAR_QUESTIONS.map((q) =>
+  toQuizQuestion(q, 'second_year')
 );
 
-export function getQuizQuestionsForCategory(category: QuizCategory): QuizQuestion[] {
-  return category === 'second_year'
-    ? DEFAULT_SECOND_YEAR_QUESTIONS
-    : DEFAULT_FIRST_YEAR_QUESTIONS;
+export function getCodeQuestionsByCategory(category?: QuizCategory): QuizQuestion[] {
+  if (category === 'first_year') return CODE_FIRST_YEAR_QUESTIONS;
+  if (category === 'second_year') return CODE_SECOND_YEAR_QUESTIONS;
+  return [...CODE_FIRST_YEAR_QUESTIONS, ...CODE_SECOND_YEAR_QUESTIONS];
 }

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
-  Clock,
+  Code2,
   Download,
   Eye,
   GraduationCap,
@@ -13,6 +13,7 @@ import {
   Save,
   Search,
   Square,
+  Timer,
   Trash2,
   Unlock,
   X,
@@ -27,8 +28,7 @@ import {
 import {
   clearAllQuizAttempts,
   deleteQuizAttempt,
-  extractSnapshotEntry,
-  getAttemptBreakdown,
+  extractSnapshotResult,
   updateQuizManualAdjustment,
 } from '../../services/quizService';
 import { setRound1CategoryStatus, setRoundControlStatus } from '../../services/eventService';
@@ -88,6 +88,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
   const [savingAdj, setSavingAdj] = useState(false);
 
   const r1Status = globalEventState.round1Status;
+  const perQuestionSec = Math.max(5, round1Setting.perQuestionSeconds ?? 60);
 
   const categoryQuestions = useMemo(
     () => questions.filter((q) => (q.category ?? 'first_year') === activeCategory),
@@ -187,7 +188,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
           'round1',
           status,
           globalEventState,
-          Math.max(1, Math.round(round1Timer.configuredDuration / 60)) || round1Setting.durationMinutes
+          round1Setting.durationMinutes
         );
         onStateChange(next);
       }
@@ -212,13 +213,13 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
       soundEngine.playClick();
     } catch (err) {
       soundEngine.playError();
-      onError(err instanceof Error ? err.message : 'Failed to pause/resume Round 1 timer.');
+      onError(err instanceof Error ? err.message : 'Failed to pause/resume Round 1.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleResetTimer = async () => {
+  const handleReset = async () => {
     setBusy(true);
     try {
       const res = await resetRoundTimer('round1', round1Timer, globalEventState);
@@ -227,7 +228,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
       soundEngine.playClick();
     } catch (err) {
       soundEngine.playError();
-      onError(err instanceof Error ? err.message : 'Failed to reset Round 1 timer.');
+      onError(err instanceof Error ? err.message : 'Failed to reset Round 1.');
     } finally {
       setBusy(false);
     }
@@ -280,17 +281,17 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Round 1 Command Bar */}
+      {/* Round 1 Command Bar (Per-Question Timer Only — No Overall Countdown) */}
       <section className="glass-panel-pink rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-black/50 border border-white/15">
-            <Clock className="w-5 h-5 text-[#00f5d4]" />
+            <Timer className="w-5 h-5 text-[#00f5d4]" />
             <div>
               <div className="text-[10px] font-mono-tech uppercase tracking-widest text-white/55">
-                Per Question Timer
+                Per-Question Timer
               </div>
               <div className="font-mono-tech text-2xl font-bold text-white leading-none">
-                {round1Setting.perQuestionSeconds ?? 60}s / Q
+                {perQuestionSec}s / Q
               </div>
             </div>
           </div>
@@ -312,8 +313,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               ROUND 1: {round1Timer.status === 'paused' ? 'PAUSED' : r1Status.toUpperCase()}
             </span>
             <p className="text-xs text-white/70 mt-1">
-              {firstYearQCount} First Year • {secondYearQCount} Second Year •{' '}
-              {round1Setting.perQuestionSeconds ?? 60}s per question (Weground mode)
+              {firstYearQCount} First Year • {secondYearQCount} Second Year (loaded from code)
             </p>
           </div>
         </div>
@@ -390,11 +390,11 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             <button
               type="button"
               disabled={busy}
-              onClick={handleResetTimer}
+              onClick={handleReset}
               className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset Timer</span>
+              <span>Reset Round 1</span>
             </button>
           )}
         </div>
@@ -407,7 +407,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             {
               id: 'first_year' as QuizCategory,
               title: 'First Year',
-              subtitle: 'Manage First Year Questions, Leaderboard, Results, CSV & Lock',
+              subtitle: 'First Year Questions, Leaderboard, Results, CSV & Lock',
               qCount: firstYearQCount,
               aCount: firstYearACount,
               icon: <GraduationCap className="w-5 h-5" />,
@@ -416,7 +416,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             {
               id: 'second_year' as QuizCategory,
               title: 'Second Year',
-              subtitle: 'Manage Second Year Questions, Leaderboard, Results, CSV & Lock',
+              subtitle: 'Second Year Questions, Leaderboard, Results, CSV & Lock',
               qCount: secondYearQCount,
               aCount: secondYearACount,
               icon: <Rocket className="w-5 h-5" />,
@@ -481,9 +481,9 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                 <div className="flex items-center gap-3 text-xs font-mono-tech text-white/75">
-                  <span>{sec.qCount} Questions</span>
+                  <span>{sec.qCount} Code Questions</span>
                   <span>•</span>
-                  <span>{sec.aCount} Attempts</span>
+                  <span>{sec.aCount} Results</span>
                 </div>
 
                 <button
@@ -568,7 +568,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 : 'bg-white/5 border-white/15 text-white/70 hover:text-white'
             }`}
           >
-            Question Bank ({categoryQuestions.length})
+            Questions View ({categoryQuestions.length})
           </button>
         </div>
 
@@ -597,25 +597,28 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 type="button"
                 onClick={async () => {
                   const label = activeCategory === 'second_year' ? 'Second Year' : 'First Year';
-                  if (!window.confirm(`Clear all ${label} quiz attempts?`)) return;
+                  if (!window.confirm(`Clear all ${label} quiz results?`)) return;
                   try {
                     await clearAllQuizAttempts(activeCategory);
                     setInspectedAttempt(null);
                     soundEngine.playClick();
                   } catch (err) {
-                    onError(err instanceof Error ? err.message : 'Failed to clear attempts.');
+                    onError(err instanceof Error ? err.message : 'Failed to clear results.');
                   }
                 }}
                 className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs text-rose-200 flex items-center gap-1.5 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear {activeCategory === 'second_year' ? '2nd Yr' : '1st Yr'} Attempts</span>
+                <span>Clear {activeCategory === 'second_year' ? '2nd Yr' : '1st Yr'} Results</span>
               </button>
             )}
           </div>
         ) : (
-          <div className="text-xs font-mono-tech text-[#00f5d4] px-3 py-1.5 rounded-xl bg-[#00f5d4]/10 border border-[#00f5d4]/30">
-            Code Bank: {activeCategory === 'second_year' ? 'src/data/secondYearQuestions.ts' : 'src/data/firstYearQuestions.ts'}
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-black/45 border border-white/15 text-xs font-mono-tech text-[#00f5d4]">
+            <Code2 className="w-4 h-4" />
+            <span>
+              Loaded from src/data/{activeCategory === 'second_year' ? 'secondYearQuestions.ts' : 'firstYearQuestions.ts'}
+            </span>
           </div>
         )}
       </div>
@@ -640,16 +643,13 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               <tbody className="divide-y divide-white/10 text-sm">
                 {rankedAttempts.map((att, idx) => {
                   const finalScore = att.score + (att.manualAdjustment || 0);
-                  const b = getAttemptBreakdown(att, categoryQuestions);
                   return (
                     <tr key={att.id} className="hover:bg-white/5 transition">
                       <td className="py-3.5 px-4 font-mono-tech font-bold text-[#ffd166]">
                         #{idx + 1}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-white">{att.teamName}</td>
-                      <td className="py-3.5 px-4 font-mono-tech text-[#00f5d4]">
-                        {att.score} pts ({b.correctCount}✓ / {b.wrongCount}✗)
-                      </td>
+                      <td className="py-3.5 px-4 font-mono-tech text-[#00f5d4]">{att.score}</td>
                       <td className="py-3.5 px-4 font-mono-tech text-[#ff7b00]">
                         {att.manualAdjustment || 0}
                       </td>
@@ -669,7 +669,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                           </span>
                         ) : (
                           <span className="px-2 py-1 rounded-md bg-amber-500/15 text-amber-300 border border-amber-400/30">
-                            In Progress ({Object.keys(att.answersSnapshot).length} ans)
+                            In Progress ({Object.keys(att.answersSnapshot).length} / {att.totalQuestions})
                           </span>
                         )}
                       </td>
@@ -720,7 +720,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
         </div>
       )}
 
-      {/* Question Bank List (Code-Driven) */}
+      {/* Question Bank List (Static Code Questions) */}
       {subTab === 'questions' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {categoryQuestions.map((q, idx) => (
@@ -731,7 +731,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-[#ff2a85]/20 border border-[#ff2a85]/45 text-[11px] font-mono-tech text-[#ff8ec0]">
-                    Q{idx + 1} • Correct: {q.correctOption} • {q.points} pt
+                    Q{idx + 1} (ID #{q.id}) • Correct: {q.correctOption} • {q.points} pt
                   </span>
                 </div>
                 <p className="text-sm font-semibold text-white">{q.question}</p>
@@ -791,7 +791,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                   Manual Score Adjustment
                 </h3>
                 <p className="text-xs text-white/65">
-                  Auto Score: {inspectedAttempt.score} | Adjust bonus/penalty points (e.g. -5 to +20).
+                  Auto Score: {inspectedAttempt.score} | Adjust bonus/penalty points.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -830,14 +830,23 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
             {/* Question-by-question breakdown */}
             <div className="space-y-2.5">
               {categoryQuestions.map((q, idx) => {
-                const entry = extractSnapshotEntry(inspectedAttempt.answersSnapshot[q.id], q);
-                const isCorrect = entry?.status === 'correct';
-                const isNotAnswered = entry?.status === 'not_answered';
+                const parsed = extractSnapshotResult(
+                  inspectedAttempt.answersSnapshot[q.id],
+                  q.correctOption
+                );
+                const isCorrect = parsed.status === 'correct';
+                const labelPicked =
+                  !parsed.visited
+                    ? '—'
+                    : parsed.status === 'not_answered' || !parsed.selectedOption
+                      ? 'Not Answered'
+                      : parsed.selectedOption;
+
                 return (
                   <div
                     key={q.id}
                     className={`p-3.5 rounded-2xl border text-xs ${
-                      !entry || isNotAnswered
+                      !parsed.visited || parsed.status === 'not_answered'
                         ? 'bg-black/30 border-white/10 text-white/60'
                         : isCorrect
                           ? 'bg-emerald-500/10 border-emerald-400/40 text-emerald-100'
@@ -849,13 +858,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                         {idx + 1}. {q.question}
                       </span>
                       <span className="font-mono-tech font-bold shrink-0">
-                        Picked:{' '}
-                        {!entry
-                          ? '—'
-                          : isNotAnswered
-                            ? 'Not Answered'
-                            : entry.selectedOption ?? '—'}{' '}
-                        | Correct: {q.correctOption}
+                        Picked: {labelPicked} | Correct: {q.correctOption}
                       </span>
                     </div>
                   </div>

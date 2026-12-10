@@ -2,10 +2,10 @@ export interface StaticQuizQuestion {
   id: number;
   question: string;
   options: [string, string, string, string];
-  correctAnswer: 0 | 1 | 2 | 3; // 0-based index into options
+  correctAnswer: 0 | 1 | 2 | 3;
 }
 
-export const firstYearQuestions: StaticQuizQuestion[] = [
+export const FIRST_YEAR_QUESTIONS: StaticQuizQuestion[] = [
   {
     id: 1,
     question: 'Which data structure operates strictly on a Last-In, First-Out (LIFO) principle?',
@@ -39,29 +39,19 @@ export const firstYearQuestions: StaticQuizQuestion[] = [
   {
     id: 6,
     question: 'What does "LLM" stand for in modern Generative AI?',
-    options: [
-      'Linear Logic Machine',
-      'Large Language Model',
-      'Layered Learning Matrix',
-      'Local Latent Memory',
-    ],
+    options: ['Linear Logic Machine', 'Large Language Model', 'Layered Learning Matrix', 'Local Latent Memory'],
     correctAnswer: 1,
   },
   {
     id: 7,
-    question: 'Which protocol translates human-readable domain names into IP addresses?',
+    question: 'Which protocol is responsible for translating human-readable domain names into IP addresses?',
     options: ['DHCP', 'FTP', 'DNS', 'SMTP'],
     correctAnswer: 2,
   },
   {
     id: 8,
     question: 'In Git, which command creates a new branch and immediately switches to it?',
-    options: [
-      'git checkout -b feature',
-      'git branch -d feature',
-      'git merge feature',
-      'git clone feature',
-    ],
+    options: ['git checkout -b feature', 'git branch -d feature', 'git merge feature', 'git clone feature'],
     correctAnswer: 0,
   },
   {
@@ -101,19 +91,14 @@ export const firstYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 14,
-    question: 'In React, which hook is primarily used to synchronize a component with an external subscription or timer?',
+    question: 'In React, which hook is primarily used to synchronize a component with an external system or subscription?',
     options: ['useMemo', 'useEffect', 'useRef', 'useReducer'],
     correctAnswer: 1,
   },
   {
     id: 15,
     question: 'Which AI technique connects an LLM to an external vector database to ground answers in factual documents?',
-    options: [
-      'Dropout',
-      'Retrieval-Augmented Generation (RAG)',
-      'Backpropagation',
-      'Batch Normalization',
-    ],
+    options: ['Dropout', 'Retrieval-Augmented Generation (RAG)', 'Backpropagation', 'Batch Normalization'],
     correctAnswer: 1,
   },
   {
@@ -124,19 +109,14 @@ export const firstYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 17,
-    question: 'In C programming, which operator returns the memory address of a variable?',
+    question: 'In C programming, what operator returns the memory address of a variable?',
     options: ['*', '->', '&', '%'],
     correctAnswer: 2,
   },
   {
     id: 18,
     question: 'Which graph traversal algorithm uses a Queue to explore neighbors level by level?',
-    options: [
-      'Depth-First Search (DFS)',
-      'Breadth-First Search (BFS)',
-      'Topological Sort',
-      "Kruskal's Algorithm",
-    ],
+    options: ['Depth-First Search (DFS)', 'Breadth-First Search (BFS)', 'Topological Sort', "Kruskal's Algorithm"],
     correctAnswer: 1,
   },
   {
@@ -170,7 +150,7 @@ export const firstYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 23,
-    question: 'In Object-Oriented Programming, bundling data with methods and restricting direct access is called:',
+    question: 'In Object-Oriented Programming, hiding internal state and exposing public methods is called:',
     options: ['Polymorphism', 'Inheritance', 'Encapsulation', 'Recursion'],
     correctAnswer: 2,
   },
@@ -201,23 +181,13 @@ export const firstYearQuestions: StaticQuizQuestion[] = [
   {
     id: 28,
     question: 'What does a JWT (JSON Web Token) consist of?',
-    options: [
-      'Header, Payload, Signature',
-      'Username, Salt, Hash',
-      'Public Key, Private Key, Nonce',
-      'Method, Path, Body',
-    ],
+    options: ['Header, Payload, Signature', 'Username, Salt, Hash', 'Public Key, Private Key, Nonce', 'Method, Path, Body'],
     correctAnswer: 0,
   },
   {
     id: 29,
     question: 'In AI temperature sampling, setting temperature close to 0 makes model outputs:',
-    options: [
-      'More random and chaotic',
-      'More deterministic and focused',
-      'Twice as long',
-      'Encrypted',
-    ],
+    options: ['More random and chaotic', 'More deterministic and focused', 'Twice as long', 'Encrypted'],
     correctAnswer: 1,
   },
   {

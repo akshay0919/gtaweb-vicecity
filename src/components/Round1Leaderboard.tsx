@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Crown, Radio, Trophy, XCircle } from 'lucide-react';
-import { getAttemptBreakdown, subscribeAllQuizAttempts } from '../services/quizService';
+import { extractSnapshotResult, subscribeAllQuizAttempts } from '../services/quizService';
 import type { QuizAttempt, QuizCategory, QuizQuestion } from '../types/game';
 
 interface Round1LeaderboardProps {
@@ -31,14 +31,44 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
     return () => unsub();
   }, [category]);
 
+  const questionAnswerMap = useMemo(() => {
+    const map = new Map<string, string>();
+    questions.forEach((q) => {
+      map.set(q.id, q.correctOption);
+    });
+    return map;
+  }, [questions]);
+
   const ranked = useMemo<RankedQuizEntry[]>(() => {
     const enriched = attempts.map((attempt) => {
-      const b = getAttemptBreakdown(attempt, questions);
+      let correctCount = 0;
+      let wrongCount = 0;
+      let answeredCount = 0;
+      const entries = Object.entries(attempt.answersSnapshot || {});
+      for (const [qId, selected] of entries) {
+        const expected = questionAnswerMap.get(qId) as QuizAttempt['answersSnapshot'][string] | undefined;
+        const parsed = extractSnapshotResult(
+          selected,
+          typeof expected === 'string' && (expected === 'A' || expected === 'B' || expected === 'C' || expected === 'D')
+            ? expected
+            : undefined
+        );
+        if (!parsed.visited || parsed.status === 'not_answered' || !parsed.selectedOption) {
+          continue;
+        }
+        answeredCount += 1;
+        if (!expected) continue;
+        if (parsed.selectedOption === expected) {
+          correctCount += 1;
+        } else {
+          wrongCount += 1;
+        }
+      }
       return {
         attempt,
-        correctCount: b.correctCount,
-        wrongCount: b.wrongCount,
-        answeredCount: b.answeredCount,
+        correctCount,
+        wrongCount,
+        answeredCount,
       };
     });
 
@@ -52,7 +82,7 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
       if (timeA !== timeB) return timeA - timeB;
       return a.attempt.startedAt - b.attempt.startedAt;
     });
-  }, [attempts, questions]);
+  }, [attempts, questionAnswerMap]);
 
   return (
     <aside className="w-full lg:w-80 xl:w-96 shrink-0 glass-panel rounded-3xl border border-white/15 p-4 sm:p-5 flex flex-col lg:h-[640px] xl:h-[680px]">

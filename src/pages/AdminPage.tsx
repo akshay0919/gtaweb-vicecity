@@ -46,11 +46,8 @@ import {
 } from '../services/timerService';
 import {
   subscribeAllQuizAttempts,
+  subscribeQuizQuestions,
 } from '../services/quizService';
-import {
-  DEFAULT_FIRST_YEAR_QUESTIONS,
-  DEFAULT_SECOND_YEAR_QUESTIONS,
-} from '../data/defaultQuizQuestions';
 import { endHeistEvent, resetHeistEvent, startHeistEvent } from '../services/teamService';
 import { isSupabaseConfigured } from '../services/supabase';
 import {
@@ -83,10 +80,7 @@ export const AdminPage: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [teams, setTeams] = useState<TeamDocument[]>([]);
-  const questions: QuizQuestion[] = [
-    ...DEFAULT_FIRST_YEAR_QUESTIONS,
-    ...DEFAULT_SECOND_YEAR_QUESTIONS,
-  ];
+  const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
   const [eventConfig, setEventConfig] = useState<EventConfig>({
     status: 'waiting',
@@ -124,6 +118,7 @@ export const AdminPage: React.FC = () => {
       unsubs.push(subscribeRoundSettings(setRoundSettings));
       unsubs.push(subscribeRoundTimers(setRoundTimers));
       unsubs.push(subscribeRound1CategoryStatuses(setRound1CategoryStatus));
+      unsubs.push(subscribeQuizQuestions(setQuestions));
       unsubs.push(subscribeAllQuizAttempts(setAttempts));
     })();
 

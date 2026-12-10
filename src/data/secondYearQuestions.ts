@@ -1,6 +1,6 @@
 import type { StaticQuizQuestion } from './firstYearQuestions';
 
-export const secondYearQuestions: StaticQuizQuestion[] = [
+export const SECOND_YEAR_QUESTIONS: StaticQuizQuestion[] = [
   {
     id: 1,
     question: 'What is the worst-case time complexity of inserting an element into a Binary Heap of size n?',
@@ -10,23 +10,13 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   {
     id: 2,
     question: 'Which CPU scheduling algorithm can suffer from the Convoy Effect?',
-    options: [
-      'Round Robin',
-      'Shortest Remaining Time First',
-      'First-Come, First-Served (FCFS)',
-      'Multilevel Feedback Queue',
-    ],
+    options: ['Round Robin', 'Shortest Remaining Time First', 'First-Come, First-Served (FCFS)', 'Multilevel Feedback Queue'],
     correctAnswer: 2,
   },
   {
     id: 3,
     question: 'In a relational database, Third Normal Form (3NF) eliminates which type of dependency?',
-    options: [
-      'Partial dependency',
-      'Transitive dependency',
-      'Multivalued dependency',
-      'Join dependency',
-    ],
+    options: ['Partial dependency', 'Transitive dependency', 'Multivalued dependency', 'Join dependency'],
     correctAnswer: 1,
   },
   {
@@ -38,12 +28,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   {
     id: 5,
     question: 'Which algorithm finds the Shortest Path from a single source in a weighted graph with non-negative edges?',
-    options: [
-      "Prim's Algorithm",
-      "Kruskal's Algorithm",
-      "Dijkstra's Algorithm",
-      'Floyd-Warshall only',
-    ],
+    options: ["Prim's Algorithm", "Kruskal's Algorithm", "Dijkstra's Algorithm", 'Floyd-Warshall only'],
     correctAnswer: 2,
   },
   {
@@ -54,25 +39,20 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 7,
-    question: 'What is the space complexity of an Adjacency List representation for a graph with V vertices and E edges?',
+    question: 'What is the average space complexity of an Adjacency List representation for a graph with V vertices and E edges?',
     options: ['O(V^2)', 'O(V + E)', 'O(E log V)', 'O(V * E)'],
     correctAnswer: 1,
   },
   {
     id: 8,
-    question: 'In SQL standards, which isolation level prevents Dirty Reads and Non-Repeatable Reads but may still allow Phantom Reads?',
+    question: 'In SQL, which isolation level prevents Dirty Reads and Non-Repeatable Reads but may allow Phantom Reads (SQL standard)?',
     options: ['Read Uncommitted', 'Read Committed', 'Repeatable Read', 'Serializable'],
     correctAnswer: 2,
   },
   {
     id: 9,
-    question: 'What data structure powers a Trie (Prefix Tree) for fast dictionary prefix lookups?',
-    options: [
-      'Adjacency Matrix',
-      'Tree with character-indexed child pointers',
-      'Circular Queue',
-      'Min-Heap',
-    ],
+    question: 'What data structure is used to implement a Trie (Prefix Tree) efficiently for string autocomplete?',
+    options: ['Adjacency Matrix', 'Tree with character-indexed child pointers', 'Circular Queue', 'Min-Heap'],
     correctAnswer: 1,
   },
   {
@@ -88,7 +68,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 11,
-    question: 'Which page replacement anomaly occurs in FIFO when allocating MORE frames causes MORE page faults?',
+    question: 'Which memory allocation anomaly occurs in FIFO page replacement when giving more frames causes MORE page faults?',
     options: ['Thrashing', "Belady's Anomaly", 'Internal Fragmentation', 'Starvation'],
     correctAnswer: 1,
   },
@@ -101,23 +81,18 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   {
     id: 13,
     question: "Which TCP mechanism prevents a fast sender from overwhelming a slow receiver's buffer?",
-    options: [
-      'Congestion Window only',
-      'Sliding Window Flow Control',
-      'ARP Resolution',
-      'Subnet Masking',
-    ],
+    options: ['Congestion Window only', 'Sliding Window Flow Control', 'ARP Resolution', 'Subnet Masking'],
     correctAnswer: 1,
   },
   {
     id: 14,
-    question: 'What is the time complexity of searching or inserting in a balanced AVL Tree of n nodes?',
+    question: 'What is the amortized time complexity of searching or inserting in a balanced AVL Tree of n nodes?',
     options: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'],
     correctAnswer: 1,
   },
   {
     id: 15,
-    question: 'In Machine Learning, which activation function outputs values strictly between 0 and 1 for binary probabilities?',
+    question: 'In Machine Learning, which activation function outputs values strictly between 0 and 1 for binary classification?',
     options: ['ReLU', 'Tanh', 'Sigmoid', 'Linear'],
     correctAnswer: 2,
   },
@@ -127,7 +102,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
     options: [
       'Consistency and Availability together',
       'Either Consistency OR Availability (alongside Partition Tolerance)',
-      'Consistency, Availability, and Partition Tolerance all at once',
+      'All three: Consistency, Availability, and Partition Tolerance',
       'Only Latency and Durability',
     ],
     correctAnswer: 1,
@@ -168,7 +143,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 21,
-    question: 'What HTTP status code indicates the client lacks valid authentication credentials?',
+    question: 'What HTTP status code means the client must authenticate (missing or invalid credentials)?',
     options: ['401 Unauthorized', '403 Forbidden', '404 Not Found', '409 Conflict'],
     correctAnswer: 0,
   },
@@ -185,7 +160,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 23,
-    question: 'Which Kubernetes resource ensures a specified number of identical pod replicas remain running?',
+    question: 'Which Kubernetes concept guarantees a specific number of pod replicas remain running?',
     options: ['ConfigMap', 'ReplicaSet / Deployment', 'Ingress', 'Secret'],
     correctAnswer: 1,
   },
@@ -208,7 +183,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 26,
-    question: 'In the JavaScript Event Loop, which queue runs with higher priority right after the call stack empties?',
+    question: 'In JavaScript Event Loop execution, which queue has higher priority after the call stack clears?',
     options: [
       'Macrotask (setTimeout) queue',
       'Microtask (Promise.then) queue',
@@ -219,7 +194,7 @@ export const secondYearQuestions: StaticQuizQuestion[] = [
   },
   {
     id: 27,
-    question: 'Which metric evaluates imbalanced binary classification by taking the harmonic mean of Precision and Recall?',
+    question: 'What metric evaluates binary classification when classes are imbalanced by combining Precision and Recall?',
     options: ['Mean Squared Error', 'F1 Score', 'R-Squared', 'Perplexity'],
     correctAnswer: 1,
   },

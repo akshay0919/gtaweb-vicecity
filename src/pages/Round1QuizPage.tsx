@@ -18,11 +18,10 @@ import {
 import { Round1Leaderboard } from '../components/Round1Leaderboard';
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { useGame } from '../context/GameContext';
+import { getCodeQuestionsByCategory } from '../data/defaultQuizQuestions';
 import {
-  extractSnapshotEntry,
-  getAttemptBreakdown,
+  extractSnapshotResult,
   getOrCreateQuizAttempt,
-  getQuestionsByCategory,
   markQuestionNotAnswered,
   saveQuizAnswer,
   submitQuizAttempt,
@@ -62,6 +61,12 @@ function shuffleQuestionsForTeam(list: QuizQuestion[], seedKey: string): QuizQue
   return copy;
 }
 
+interface QuestionFeedbackState {
+  selectedOption: QuizOptionKey | null;
+  isCorrect: boolean;
+  isTimedOut: boolean;
+}
+
 export const Round1QuizPage: React.FC = () => {
   const {
     team,
@@ -79,29 +84,39 @@ export const Round1QuizPage: React.FC = () => {
   const category = team?.quizCategory ?? null;
   const catLabel = category === 'second_year' ? 'Second Year' : 'First Year';
 
+  // Load questions strictly from frontend code (no Supabase query) and shuffle per team
+  const questions = useMemo(() => {
+    if (!category || !team) return [];
+    const limit = roundSettings.round1.totalQuestions || 30;
+    const baseList = getCodeQuestionsByCategory(category).slice(0, limit);
+    return shuffleQuestionsForTeam(baseList, team.id);
+  }, [category, team, roundSettings.round1.totalQuestions]);
+
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState<number>(perQuestionSec);
+  const [feedback, setFeedback] = useState<QuestionFeedbackState | null>(null);
   const [savingOption, setSavingOption] = useState(false);
-  const [advancingNote, setAdvancingNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const mountedRef = useRef(true);
   const autoSubmittedRef = useRef(false);
   const resumedIndexRef = useRef(false);
   const latestAttemptRef = useRef<QuizAttempt | null>(null);
+  const currentIndexRef = useRef<number>(0);
+  const questionsRef = useRef<QuizQuestion[]>(questions);
   const questionDeadlineRef = useRef<number | null>(null);
   const pausedRemainingMsRef = useRef<number | null>(null);
   const activeQuestionKeyRef = useRef<string | null>(null);
-  const handledExpiryForIdRef = useRef<string | null>(null);
-  const pendingAdvanceTimerRef = useRef<number | null>(null);
+  const isAdvancingRef = useRef(false);
+  const advanceTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (pendingAdvanceTimerRef.current !== null) {
-        window.clearTimeout(pendingAdvanceTimerRef.current);
+      if (advanceTimerRef.current !== null) {
+        window.clearTimeout(advanceTimerRef.current);
       }
     };
   }, []);
@@ -110,16 +125,13 @@ export const Round1QuizPage: React.FC = () => {
     latestAttemptRef.current = attempt;
   }, [attempt]);
 
-  const rawQuestions = useMemo(() => {
-    if (!category) return [];
-    const limit = roundSettings.round1.totalQuestions || 30;
-    return getQuestionsByCategory(category).slice(0, limit);
-  }, [category, roundSettings.round1.totalQuestions]);
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
 
-  const questions = useMemo(
-    () => shuffleQuestionsForTeam(rawQuestions, team?.id ?? 'default'),
-    [rawQuestions, team?.id]
-  );
+  useEffect(() => {
+    questionsRef.current = questions;
+  }, [questions]);
 
   const r1Timer = roundTimers.round1;
   const r1Status = globalEventState.round1Status;
@@ -144,18 +156,22 @@ export const Round1QuizPage: React.FC = () => {
     }
   }, [loading, team, r1Status, isCategoryLocked, attempt?.completed, navigate]);
 
-  // Subscribe / initialize team's single QuizAttempt for their locked category
+  // Subscribe / initialize team's single QuizAttempt in Supabase
   useEffect(() => {
     if (!team || !category) return;
     const unsubAttempt = subscribeTeamQuizAttempt(team.id, (existing) => {
       if (existing) {
         setAttempt(existing);
+        latestAttemptRef.current = existing;
       }
     });
 
     if (isActive && questions.length > 0) {
       getOrCreateQuizAttempt(team, questions.length, category)
-        .then((att) => setAttempt(att))
+        .then((att) => {
+          setAttempt(att);
+          latestAttemptRef.current = att;
+        })
         .catch((err) => {
           setError(err instanceof Error ? err.message : 'Unable to initialize quiz session.');
         });
@@ -168,32 +184,43 @@ export const Round1QuizPage: React.FC = () => {
   useEffect(() => {
     if (resumedIndexRef.current || !attempt || questions.length === 0) return;
     resumedIndexRef.current = true;
-    const firstUnvisited = questions.findIndex((q) => !attempt.answersSnapshot[q.id]);
+    const firstUnvisited = questions.findIndex(
+      (q) => !extractSnapshotResult(attempt.answersSnapshot[q.id]).visited
+    );
     if (firstUnvisited >= 0) {
       setCurrentIndex(firstUnvisited);
+      currentIndexRef.current = firstUnvisited;
     } else {
       setCurrentIndex(questions.length - 1);
+      currentIndexRef.current = questions.length - 1;
       if (!attempt.completed && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
         const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? attempt.startedAt;
         const elapsedSec = Math.max(0, Math.round((Date.now() - startRef) / 1000));
         submitQuizAttempt(attempt, questions, elapsedSec)
-          .then((done) => setAttempt(done))
+          .then((done) => {
+            setAttempt(done);
+            latestAttemptRef.current = done;
+          })
           .catch(() => {});
       }
     }
   }, [attempt, questions, r1Timer.startedAt, globalEventState.round1StartedAt]);
 
-  // Auto-submit if Admin ends Round 1 mid-quiz
+  // Auto-submit if Admin explicitly ends Round 1 mid-quiz
   useEffect(() => {
     if (!attempt || attempt.completed || autoSubmittedRef.current) return;
     if (isEnded) {
       autoSubmittedRef.current = true;
+      if (advanceTimerRef.current !== null) {
+        window.clearTimeout(advanceTimerRef.current);
+      }
       const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? attempt.startedAt;
       const elapsedSec = Math.max(0, Math.round((Date.now() - startRef) / 1000));
       submitQuizAttempt(attempt, questions, elapsedSec)
         .then((done) => {
           setAttempt(done);
+          latestAttemptRef.current = done;
           soundEngine.playHeistSubmit();
         })
         .catch(() => {});
@@ -201,38 +228,79 @@ export const Round1QuizPage: React.FC = () => {
   }, [attempt, isEnded, questions, r1Timer.startedAt, globalEventState.round1StartedAt]);
 
   const currentQuestion = questions[currentIndex] ?? null;
-  const currentEntry = extractSnapshotEntry(
-    currentQuestion && attempt ? attempt.answersSnapshot[currentQuestion.id] : undefined,
-    currentQuestion ?? undefined
-  );
-  const hasCurrentAnswer = Boolean(currentEntry);
-  const isPickedOption = Boolean(currentEntry && currentEntry.status !== 'not_answered');
 
-  const moveNextOrSubmit = async (workingAttempt: QuizAttempt, indexAtTrigger: number) => {
-    if (!mountedRef.current || workingAttempt.completed) return;
-    if (indexAtTrigger < questions.length - 1) {
+  // Advance safely to next question or submit after Q30 (immune to polling/attempt re-renders)
+  const moveNextOrSubmit = async (workingAttempt: QuizAttempt | null) => {
+    if (!mountedRef.current || !workingAttempt || workingAttempt.completed) return;
+
+    const idx = currentIndexRef.current;
+    const list = questionsRef.current;
+
+    if (idx < list.length - 1) {
       soundEngine.playClick();
-      setAdvancingNote(null);
-      setCurrentIndex(indexAtTrigger + 1);
-    } else if (!autoSubmittedRef.current) {
-      autoSubmittedRef.current = true;
-      const elapsedSec = Math.max(1, Math.round((Date.now() - workingAttempt.startedAt) / 1000));
-      try {
-        const done = await submitQuizAttempt(workingAttempt, questions, elapsedSec);
-        if (mountedRef.current) {
-          setAttempt(done);
-          latestAttemptRef.current = done;
-          soundEngine.playHeistSubmit();
-        }
-      } catch (err) {
-        if (mountedRef.current) {
-          setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
-        }
+      const nextIdx = idx + 1;
+      currentIndexRef.current = nextIdx;
+      isAdvancingRef.current = false;
+      activeQuestionKeyRef.current = null;
+      questionDeadlineRef.current = null;
+      pausedRemainingMsRef.current = null;
+      setFeedback(null);
+      setSecondsLeft(perQuestionSec);
+      setCurrentIndex(nextIdx);
+      return;
+    }
+
+    // Final question finished -> automatically submit quiz
+    if (autoSubmittedRef.current) return;
+    autoSubmittedRef.current = true;
+    const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? workingAttempt.startedAt;
+    const elapsedSec = Math.max(1, Math.round((Date.now() - startRef) / 1000));
+    try {
+      const done = await submitQuizAttempt(workingAttempt, list, elapsedSec);
+      if (mountedRef.current) {
+        setAttempt(done);
+        latestAttemptRef.current = done;
+        soundEngine.playHeistSubmit();
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
       }
     }
   };
 
-  // Per-question countdown loop (no overall quiz timer; resets cleanly for every question)
+  // Case 2 handler: Timer reached 0 before user selected an option
+  const handleQuestionTimeout = async (timedOutQuestion: QuizQuestion) => {
+    if (!mountedRef.current || isAdvancingRef.current) return;
+    isAdvancingRef.current = true;
+    setSecondsLeft(0);
+    setFeedback({ selectedOption: null, isCorrect: false, isTimedOut: true });
+
+    let latest = latestAttemptRef.current;
+    if (latest && !latest.completed) {
+      try {
+        latest = await markQuestionNotAnswered(latest, timedOutQuestion, questionsRef.current);
+        if (mountedRef.current) {
+          setAttempt(latest);
+          latestAttemptRef.current = latest;
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to record question timeout.');
+        }
+      }
+    }
+
+    if (mountedRef.current) {
+      // Immediately advance to next question (brief 350ms frame so user sees 0 -> next question reset cleanly)
+      advanceTimerRef.current = window.setTimeout(() => {
+        moveNextOrSubmit(latestAttemptRef.current);
+      }, 350);
+    }
+  };
+
+  // Per-question countdown interval (fresh full duration on every question, stops on feedback/pause/end)
+  const isFeedbackShowing = feedback !== null;
   useEffect(() => {
     if (!isActive || !attempt || attempt.completed || !currentQuestion || isEnded) {
       return;
@@ -240,15 +308,14 @@ export const Round1QuizPage: React.FC = () => {
 
     if (activeQuestionKeyRef.current !== currentQuestion.id) {
       activeQuestionKeyRef.current = currentQuestion.id;
-      handledExpiryForIdRef.current = null;
+      isAdvancingRef.current = false;
       pausedRemainingMsRef.current = null;
       questionDeadlineRef.current = Date.now() + perQuestionSec * 1000;
       setSecondsLeft(perQuestionSec);
-      setAdvancingNote(null);
     }
 
-    // Discard remaining timer as soon as participant answers or question times out
-    if (hasCurrentAnswer) {
+    // Stop countdown immediately once user selects an answer or question timed out
+    if (isFeedbackShowing) {
       return;
     }
 
@@ -267,113 +334,58 @@ export const Round1QuizPage: React.FC = () => {
     }
 
     const tick = () => {
-      if (!questionDeadlineRef.current) return;
-      const remSec = Math.max(0, Math.ceil((questionDeadlineRef.current - Date.now()) / 1000));
+      if (!questionDeadlineRef.current || isAdvancingRef.current) return;
+      const remMs = questionDeadlineRef.current - Date.now();
+      const remSec = Math.max(0, Math.ceil(remMs / 1000));
       setSecondsLeft(remSec);
+      if (remSec <= 0) {
+        window.clearInterval(intervalId);
+        handleQuestionTimeout(currentQuestion);
+      }
     };
 
-    tick();
     const intervalId = window.setInterval(tick, 200);
+    tick();
     return () => window.clearInterval(intervalId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isActive,
     isPaused,
     isEnded,
     attempt?.completed,
     currentQuestion?.id,
-    hasCurrentAnswer,
+    isFeedbackShowing,
     perQuestionSec,
   ]);
 
-  // Case 1: User answered before timer ends -> show feedback for 2.5s then auto-advance (non-cancellable by polling)
-  useEffect(() => {
-    if (
-      !isActive ||
-      isEnded ||
-      !currentQuestion ||
-      !isPickedOption ||
-      latestAttemptRef.current?.completed
-    ) {
-      return;
-    }
-    if (handledExpiryForIdRef.current === currentQuestion.id) return;
-
-    handledExpiryForIdRef.current = currentQuestion.id;
-    const indexAtTrigger = currentIndex;
-    setAdvancingNote(
-      indexAtTrigger < questions.length - 1
-        ? 'Next question in 2.5s...'
-        : 'Submitting quiz in 2.5s...'
-    );
-
-    if (pendingAdvanceTimerRef.current !== null) {
-      window.clearTimeout(pendingAdvanceTimerRef.current);
-    }
-    pendingAdvanceTimerRef.current = window.setTimeout(() => {
-      pendingAdvanceTimerRef.current = null;
-      const workingAttempt = latestAttemptRef.current;
-      if (!workingAttempt || workingAttempt.completed) return;
-      moveNextOrSubmit(workingAttempt, indexAtTrigger);
-    }, 2500);
-  }, [isPickedOption, currentQuestion?.id, currentIndex, questions.length, isActive, isEnded]);
-
-  // Case 2: Timer reaches 0 before user answers -> save NOT_ANSWERED & immediately load next question
-  useEffect(() => {
-    if (
-      !isActive ||
-      isPaused ||
-      isEnded ||
-      !currentQuestion ||
-      hasCurrentAnswer ||
-      !latestAttemptRef.current ||
-      latestAttemptRef.current.completed
-    ) {
-      return;
-    }
-    if (secondsLeft > 0) return;
-    if (handledExpiryForIdRef.current === currentQuestion.id) return;
-
-    handledExpiryForIdRef.current = currentQuestion.id;
-    const indexAtTrigger = currentIndex;
-    const expiredQuestion = currentQuestion;
-
-    // Non-cancellable timeout handler so setAttempt() never aborts advancing to the next question
-    (async () => {
-      let workingAttempt = latestAttemptRef.current;
-      if (!workingAttempt || workingAttempt.completed) return;
-
-      setAdvancingNote('Time up — Moving to next question...');
-      try {
-        workingAttempt = await markQuestionNotAnswered(
-          workingAttempt,
-          expiredQuestion,
-          questions
-        );
-        if (mountedRef.current) {
-          setAttempt(workingAttempt);
-          latestAttemptRef.current = workingAttempt;
-        }
-      } catch (err) {
-        if (mountedRef.current) {
-          setError(err instanceof Error ? err.message : 'Failed to save Not Answered state.');
-        }
-      }
-
-      if (mountedRef.current) {
-        await moveNextOrSubmit(workingAttempt, indexAtTrigger);
-      }
-    })();
-  }, [secondsLeft, hasCurrentAnswer, isActive, isPaused, isEnded, currentQuestion?.id, currentIndex]);
-
-  // Compute live & final counts cleanly via shared helper
+  // Compute live & final counts (Answered vs Correct vs Wrong vs Not Answered)
   const breakdown = useMemo(() => {
-    const b = getAttemptBreakdown(attempt, questions);
-    return {
-      correct: b.correctCount,
-      wrong: b.wrongCount,
-      answered: b.answeredCount,
-      notAnswered: b.notAnsweredCount,
-    };
+    let correct = 0;
+    let wrong = 0;
+    let answered = 0;
+    let notAnswered = 0;
+
+    if (attempt) {
+      for (const q of questions) {
+        const parsed = extractSnapshotResult(attempt.answersSnapshot[q.id], q.correctOption);
+        if (!parsed.visited) continue;
+        if (parsed.status === 'not_answered' || !parsed.selectedOption) {
+          notAnswered += 1;
+        } else {
+          answered += 1;
+          if (parsed.status === 'correct' || parsed.selectedOption === q.correctOption) {
+            correct += 1;
+          } else {
+            wrong += 1;
+          }
+        }
+      }
+      if (attempt.completed) {
+        notAnswered = Math.max(0, questions.length - answered);
+      }
+    }
+
+    return { correct, wrong, answered, notAnswered };
   }, [attempt, questions]);
 
   if (loading || !team || !category) {
@@ -387,6 +399,7 @@ export const Round1QuizPage: React.FC = () => {
     );
   }
 
+  // Case 1 handler: Participant selects an option before timer ends
   const handleSelectOption = async (option: QuizOptionKey) => {
     if (
       !attempt ||
@@ -395,36 +408,53 @@ export const Round1QuizPage: React.FC = () => {
       !isActive ||
       isPaused ||
       isEnded ||
+      isAdvancingRef.current ||
+      feedback !== null ||
       secondsLeft <= 0
     ) {
       return;
     }
-    if (attempt.answersSnapshot[currentQuestion.id]) {
-      return;
+
+    isAdvancingRef.current = true;
+    const isCorrect = option === currentQuestion.correctOption;
+
+    // Immediately stop timer & display Correct/Wrong feedback + lock all options
+    setFeedback({ selectedOption: option, isCorrect, isTimedOut: false });
+    if (isCorrect) {
+      soundEngine.playMissionComplete();
+    } else {
+      soundEngine.playError();
     }
 
-    soundEngine.playClick();
     setError(null);
     setSavingOption(true);
     try {
       const updated = await saveQuizAnswer(attempt, currentQuestion, option, questions);
-      setAttempt(updated);
-      latestAttemptRef.current = updated;
-      if (option === currentQuestion.correctOption) {
-        soundEngine.playMissionComplete();
-      } else {
-        soundEngine.playError();
+      if (mountedRef.current) {
+        setAttempt(updated);
+        latestAttemptRef.current = updated;
       }
     } catch (err) {
-      soundEngine.playError();
-      setError(err instanceof Error ? err.message : 'Failed to save answer.');
+      if (mountedRef.current) {
+        soundEngine.playError();
+        setError(err instanceof Error ? err.message : 'Failed to save answer.');
+      }
     } finally {
-      setSavingOption(false);
+      if (mountedRef.current) {
+        setSavingOption(false);
+      }
+    }
+
+    // Wait 2.5 seconds for feedback, then immediately advance with fresh timer (discard remaining time)
+    if (mountedRef.current) {
+      advanceTimerRef.current = window.setTimeout(() => {
+        moveNextOrSubmit(latestAttemptRef.current);
+      }, 2500);
     }
   };
 
   const timerPct = Math.max(0, Math.min(100, (secondsLeft / perQuestionSec) * 100));
-  const isUrgent = secondsLeft <= 10 && secondsLeft > 0 && isActive && !isPaused;
+  const isUrgent = secondsLeft <= 10 && secondsLeft > 0 && isActive && !isPaused && !feedback;
 
   return (
     <div className="relative min-h-screen w-full flex flex-col overflow-x-hidden pb-10">
@@ -456,7 +486,7 @@ export const Round1QuizPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-            {/* Per-Question Countdown Timer in HUD */}
+            {/* Per-Question Countdown Timer in HUD (only timer for Round 1) */}
             <div
               className={`flex items-center gap-2.5 px-4 py-2 rounded-xl border ${
                 isEnded
@@ -568,16 +598,16 @@ export const Round1QuizPage: React.FC = () => {
                 <BrainCircuit className="w-8 h-8 animate-pulse" />
               </div>
               <p className="text-xs font-mono-tech uppercase tracking-[0.26em] text-[#00f5d4]">
-                Round 1 Unlocked • Briefing Standby
+                {catLabel} • Briefing Standby
               </p>
               <h2 className="font-display text-4xl sm:text-5xl text-white tracking-wider">
                 Waiting for Admin to Start Quiz
               </h2>
               <p className="text-sm text-white/80 leading-relaxed">
-                Your crew <strong>{team.name}</strong> is ready in the Round 1 lobby. Each of the{' '}
-                {questions.length || roundSettings.round1.totalQuestions} shuffled questions has a{' '}
-                <strong>{perQuestionSec}-second timer</strong> and advances automatically when the
-                timer reaches 0.
+                Your crew <strong>{team.name}</strong> is locked into <strong>{catLabel}</strong>.
+                Each of the {questions.length} shuffled questions has a{' '}
+                <strong>{perQuestionSec}-second timer</strong>. Answering advances automatically after
+                feedback; unanswered questions move forward at 0s.
               </p>
             </div>
           )}
@@ -615,9 +645,8 @@ export const Round1QuizPage: React.FC = () => {
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 text-xs font-mono-tech uppercase tracking-widest">
                 <Lock className="w-3.5 h-3.5" />
                 <span>
-                  {isEnded
-                    ? 'Round 1 has ended. • Quiz Locked'
-                    : 'Quiz Submitted • Waiting for Round 2'}
+                  {catLabel} •{' '}
+                  {isEnded ? 'Round 1 Ended' : 'Quiz Submitted • Waiting for Round 2'}
                 </span>
               </div>
 
@@ -627,7 +656,7 @@ export const Round1QuizPage: React.FC = () => {
 
               <div className="rounded-2xl bg-black/50 border border-white/15 p-5 grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                  <div className="text-[10px] uppercase text-white/55">Score</div>
+                  <div className="text-[10px] uppercase text-white/55">Final Score</div>
                   <div className="font-mono-tech text-2xl font-bold text-[#00f5d4] mt-0.5">
                     {attempt.score + (attempt.manualAdjustment || 0)}
                   </div>
@@ -681,218 +710,200 @@ export const Round1QuizPage: React.FC = () => {
             </motion.div>
           )}
 
-          {/* Active Weground Quiz Workspace (1 Question at a time, strict linear flow) */}
-          {isActive &&
-            attempt &&
-            !attempt.completed &&
-            currentQuestion &&
-            (() => {
-              const rawSelected = currentEntry?.selectedOption ?? null;
-              const isOptionPicked = isPickedOption;
-              const isTimedOutNotAnswered = currentEntry?.status === 'not_answered';
-              const isLockedQuestion = Boolean(currentEntry) || secondsLeft <= 0;
-              const isSelectionCorrect =
-                isOptionPicked && rawSelected === currentQuestion.correctOption;
-
-              return (
-                <div className="space-y-4">
-                  {/* Prominent Weground-Style Countdown Timer Card at Top */}
-                  <div className="glass-panel rounded-3xl p-4 sm:p-5 border border-[#00f5d4]/30 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span className="px-3.5 py-1.5 rounded-full bg-[#ff2a85]/20 border border-[#ff2a85]/50 text-xs font-mono-tech text-[#ff85bc] font-bold">
-                          Question {currentIndex + 1} of {questions.length}
-                        </span>
-                        <span className="text-xs font-mono-tech text-white/60">
-                          +{currentQuestion.points} pt • Auto-advances on answer or 0s
-                        </span>
-                      </div>
-
-                      <div
-                        className={`flex items-center gap-2.5 px-4 py-1.5 rounded-2xl border transition ${
-                          isUrgent || secondsLeft === 0
-                            ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-[0_0_24px_rgba(244,63,94,0.45)] animate-pulse'
-                            : secondsLeft <= 15
-                              ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                              : 'bg-[#00f5d4]/15 border-[#00f5d4]/50 text-[#00f5d4]'
-                        }`}
-                      >
-                        <Timer className="w-5 h-5" />
-                        <span className="font-mono-tech text-3xl sm:text-4xl font-extrabold leading-none tabular-nums">
-                          {secondsLeft}
-                        </span>
-                        <span className="text-xs font-mono-tech uppercase opacity-80">sec</span>
-                      </div>
-                    </div>
-
-                    {/* Draining Timer Bar */}
-                    <div className="w-full h-2.5 rounded-full bg-black/60 overflow-hidden border border-white/10">
-                      <div
-                        className={`h-full rounded-full transition-all duration-200 ${
-                          secondsLeft <= 10
-                            ? 'bg-gradient-to-r from-rose-500 to-[#ff2a85]'
-                            : secondsLeft <= 20
-                              ? 'bg-gradient-to-r from-amber-400 to-[#ff7b00]'
-                              : 'bg-gradient-to-r from-[#00f5d4] to-[#9d4edd]'
-                        }`}
-                        style={{ width: `${timerPct}%` }}
-                      />
-                    </div>
+          {/* Active Question Workspace (1 Question at a time, fresh per-question timer, auto-advance) */}
+          {isActive && attempt && !attempt.completed && currentQuestion && (
+            <div className="space-y-4">
+              {/* Prominent Per-Question Countdown Timer Card */}
+              <div className="glass-panel rounded-3xl p-4 sm:p-5 border border-[#00f5d4]/30 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="px-3.5 py-1.5 rounded-full bg-[#ff2a85]/20 border border-[#ff2a85]/50 text-xs font-mono-tech text-[#ff85bc] font-bold">
+                      Question {currentIndex + 1} of {questions.length}
+                    </span>
+                    <span className="text-xs font-mono-tech text-white/60">
+                      +{currentQuestion.points} pts • {catLabel}
+                    </span>
                   </div>
 
-                  {/* Single Question Card */}
-                  <div className="glass-panel-pink rounded-3xl p-6 sm:p-8 space-y-6">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                      <span className="text-xs font-mono-tech uppercase tracking-widest text-[#00f5d4]">
-                        {savingOption
-                          ? 'Saving Answer to Supabase...'
-                          : isOptionPicked
-                            ? 'Answer Saved • Advancing to Next Question...'
-                            : isTimedOutNotAnswered
-                              ? 'Time Up • Marked Not Answered'
-                              : 'Select One Option Before Timer Reaches 0'}
-                      </span>
-                      <span className="text-xs font-mono-tech text-white/55">
-                        Answered: {breakdown.answered} / {questions.length}
-                      </span>
-                    </div>
-
-                    <h2 className="text-lg sm:text-2xl font-semibold text-white leading-relaxed">
-                      {currentQuestion.question}
-                    </h2>
-
-                    <div className="space-y-3">
-                      {(
-                        [
-                          { key: 'A', text: currentQuestion.optionA },
-                          { key: 'B', text: currentQuestion.optionB },
-                          { key: 'C', text: currentQuestion.optionC },
-                          { key: 'D', text: currentQuestion.optionD },
-                        ] as const
-                      ).map((opt) => {
-                        const isThisSelected = isOptionPicked && rawSelected === opt.key;
-                        const isThisCorrect = opt.key === currentQuestion.correctOption;
-
-                        let btnClasses =
-                          'bg-black/45 border-white/15 text-white/85 hover:bg-white/10 hover:border-white/30';
-                        let badgeClasses = 'bg-white/10 text-[#00f5d4] border-white/15';
-
-                        if (isOptionPicked) {
-                          if (isThisCorrect) {
-                            btnClasses =
-                              'bg-emerald-500/20 border-emerald-400 text-emerald-50 shadow-[0_0_24px_rgba(16,185,129,0.28)]';
-                            badgeClasses = 'bg-emerald-400 text-[#04130d] border-emerald-200';
-                          } else if (isThisSelected) {
-                            btnClasses =
-                              'bg-rose-500/20 border-rose-400 text-rose-50 shadow-[0_0_24px_rgba(244,63,94,0.28)]';
-                            badgeClasses = 'bg-rose-500 text-white border-rose-200';
-                          } else {
-                            btnClasses = 'bg-black/30 border-white/10 text-white/40';
-                            badgeClasses = 'bg-white/5 text-white/35 border-white/10';
-                          }
-                        } else if (secondsLeft === 0 || isTimedOutNotAnswered) {
-                          btnClasses = 'bg-black/30 border-white/10 text-white/40';
-                        }
-
-                        return (
-                          <button
-                            key={opt.key}
-                            type="button"
-                            disabled={
-                              isLockedQuestion || savingOption || isPaused || isEnded
-                            }
-                            onClick={() => handleSelectOption(opt.key)}
-                            className={`w-full text-left p-4 rounded-2xl border transition flex items-center justify-between gap-4 disabled:cursor-not-allowed cursor-pointer ${btnClasses}`}
-                          >
-                            <div className="flex items-center gap-4 min-w-0">
-                              <span
-                                className={`w-9 h-9 rounded-xl font-mono-tech font-bold flex items-center justify-center shrink-0 border ${badgeClasses}`}
-                              >
-                                {opt.key}
-                              </span>
-                              <span className="text-sm sm:text-base">{opt.text}</span>
-                            </div>
-
-                            {isOptionPicked && isThisCorrect && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 text-xs font-mono-tech font-bold shrink-0">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Correct
-                              </span>
-                            )}
-                            {isOptionPicked && isThisSelected && !isThisCorrect && (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-xs font-mono-tech font-bold shrink-0">
-                                <XCircle className="w-3.5 h-3.5" />
-                                Wrong
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Immediate Feedback / Waiting for Timer Banner */}
-                    {isOptionPicked && (
-                      <div
-                        className={`px-4 py-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-sm font-mono-tech ${
-                          isSelectionCorrect
-                            ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                            : 'bg-rose-500/15 border-rose-400/50 text-rose-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 font-bold">
-                          {isSelectionCorrect ? (
-                            <>
-                              <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
-                              <span>Correct! +{currentQuestion.points} pt saved.</span>
-                            </>
-                          ) : (
-                            <>
-                              <XCircle className="w-4 h-4 text-rose-300 shrink-0" />
-                              <span>
-                                Wrong — Correct option is {currentQuestion.correctOption}.
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        <span className="text-xs font-bold px-3 py-1 rounded-full bg-black/40 border border-white/15">
-                          {advancingNote
-                            ? advancingNote
-                            : currentIndex < questions.length - 1
-                              ? 'Next question in 2.5s...'
-                              : 'Submitting quiz in 2.5s...'}
-                        </span>
-                      </div>
-                    )}
-
-                    {!isOptionPicked && advancingNote && (
-                      <div className="px-4 py-3.5 rounded-2xl border bg-amber-500/15 border-amber-400/50 text-amber-200 text-sm font-mono-tech font-bold flex items-center justify-between">
-                        <span>{advancingNote}</span>
-                        <span>0s</span>
-                      </div>
-                    )}
-
-                    {/* Strict Linear Quiz Footer (No Back, No Skip, No Future Questions) */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs font-mono-tech text-white/55">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Lock className="w-3.5 h-3.5 text-[#ff2a85]" />
-                        No Skipping • No Backtracking • Fresh Timer Per Question
-                      </span>
-                      <div className="flex items-center gap-3">
-                        <span className="text-emerald-300">✓ {breakdown.correct}</span>
-                        <span className="text-rose-300">✗ {breakdown.wrong}</span>
-                        <span className="text-amber-300">− {breakdown.notAnswered} Skipped/Timeout</span>
-                      </div>
-                    </div>
+                  <div
+                    className={`flex items-center gap-2.5 px-4 py-1.5 rounded-2xl border transition ${
+                      isUrgent || secondsLeft === 0
+                        ? 'bg-rose-500/25 border-rose-400 text-rose-200 shadow-[0_0_24px_rgba(244,63,94,0.45)] animate-pulse'
+                        : feedback
+                          ? 'bg-white/10 border-white/25 text-white/75'
+                          : secondsLeft <= 15
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : 'bg-[#00f5d4]/15 border-[#00f5d4]/50 text-[#00f5d4]'
+                    }`}
+                  >
+                    <Timer className="w-5 h-5" />
+                    <span className="font-mono-tech text-3xl sm:text-4xl font-extrabold leading-none tabular-nums">
+                      {secondsLeft}
+                    </span>
+                    <span className="text-xs font-mono-tech uppercase opacity-80">sec</span>
                   </div>
                 </div>
-              );
-            })()}
 
-          {isActive && questions.length === 0 && (
-            <div className="max-w-lg mx-auto mt-10 glass-panel rounded-3xl p-8 text-center">
-              <p className="text-white/80">
-                No questions are currently loaded for Round 1.
-              </p>
+                {/* Draining Per-Question Bar */}
+                <div className="w-full h-2.5 rounded-full bg-black/60 overflow-hidden border border-white/10">
+                  <div
+                    className={`h-full rounded-full transition-all duration-200 ${
+                      secondsLeft <= 10
+                        ? 'bg-gradient-to-r from-rose-500 to-[#ff2a85]'
+                        : secondsLeft <= 20
+                          ? 'bg-gradient-to-r from-amber-400 to-[#ff7b00]'
+                          : 'bg-gradient-to-r from-[#00f5d4] to-[#9d4edd]'
+                    }`}
+                    style={{ width: `${timerPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Single Question Card */}
+              <div className="glass-panel-pink rounded-3xl p-6 sm:p-8 space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <span className="text-xs font-mono-tech uppercase tracking-widest text-[#00f5d4]">
+                    {savingOption
+                      ? 'Saving Answer to Supabase...'
+                      : feedback?.selectedOption
+                        ? 'Answer Saved • Advancing Next Question...'
+                        : feedback?.isTimedOut
+                          ? 'Time Up • Marked Not Answered'
+                          : 'Select One Option Before Timer Reaches 0'}
+                  </span>
+                  <span className="text-xs font-mono-tech text-white/55">
+                    Completed: {breakdown.answered + breakdown.notAnswered} / {questions.length}
+                  </span>
+                </div>
+
+                <h2 className="text-lg sm:text-2xl font-semibold text-white leading-relaxed">
+                  {currentQuestion.question}
+                </h2>
+
+                <div className="space-y-3">
+                  {(
+                    [
+                      { key: 'A', text: currentQuestion.optionA },
+                      { key: 'B', text: currentQuestion.optionB },
+                      { key: 'C', text: currentQuestion.optionC },
+                      { key: 'D', text: currentQuestion.optionD },
+                    ] as const
+                  ).map((opt) => {
+                    const hasPicked = Boolean(feedback?.selectedOption);
+                    const isThisSelected = hasPicked && feedback?.selectedOption === opt.key;
+                    const isThisCorrect = opt.key === currentQuestion.correctOption;
+
+                    let btnClasses =
+                      'bg-black/45 border-white/15 text-white/85 hover:bg-white/10 hover:border-white/30';
+                    let badgeClasses = 'bg-white/10 text-[#00f5d4] border-white/15';
+
+                    if (hasPicked) {
+                      if (isThisCorrect) {
+                        btnClasses =
+                          'bg-emerald-500/20 border-emerald-400 text-emerald-50 shadow-[0_0_24px_rgba(16,185,129,0.28)]';
+                        badgeClasses = 'bg-emerald-400 text-[#04130d] border-emerald-200';
+                      } else if (isThisSelected) {
+                        btnClasses =
+                          'bg-rose-500/20 border-rose-400 text-rose-50 shadow-[0_0_24px_rgba(244,63,94,0.28)]';
+                        badgeClasses = 'bg-rose-500 text-white border-rose-200';
+                      } else {
+                        btnClasses = 'bg-black/30 border-white/10 text-white/40';
+                        badgeClasses = 'bg-white/5 text-white/35 border-white/10';
+                      }
+                    } else if (feedback?.isTimedOut || secondsLeft <= 0) {
+                      btnClasses = 'bg-black/30 border-white/10 text-white/40';
+                    }
+
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        disabled={Boolean(feedback) || savingOption || isPaused || isEnded || secondsLeft <= 0}
+                        onClick={() => handleSelectOption(opt.key)}
+                        className={`w-full text-left p-4 rounded-2xl border transition flex items-center justify-between gap-4 disabled:cursor-not-allowed cursor-pointer ${btnClasses}`}
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <span
+                            className={`w-9 h-9 rounded-xl font-mono-tech font-bold flex items-center justify-center shrink-0 border ${badgeClasses}`}
+                          >
+                            {opt.key}
+                          </span>
+                          <span className="text-sm sm:text-base">{opt.text}</span>
+                        </div>
+
+                        {hasPicked && isThisCorrect && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/25 border border-emerald-400/60 text-emerald-200 text-xs font-mono-tech font-bold shrink-0">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Correct
+                          </span>
+                        )}
+                        {hasPicked && isThisSelected && !isThisCorrect && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-400/60 text-rose-200 text-xs font-mono-tech font-bold shrink-0">
+                            <XCircle className="w-3.5 h-3.5" />
+                            Wrong
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Immediate Feedback Banner */}
+                {feedback?.selectedOption && (
+                  <div
+                    className={`px-4 py-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-sm font-mono-tech ${
+                      feedback.isCorrect
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                        : 'bg-rose-500/15 border-rose-400/50 text-rose-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 font-bold">
+                      {feedback.isCorrect ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                          <span>Correct! +{currentQuestion.points} pts saved.</span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircle className="w-4 h-4 text-rose-300 shrink-0" />
+                          <span>
+                            Wrong — Correct option is {currentQuestion.correctOption}.
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <span className="text-xs font-bold px-3 py-1 rounded-full bg-black/40 border border-white/15">
+                      {currentIndex < questions.length - 1
+                        ? 'Loading next question...'
+                        : 'Submitting final quiz...'}
+                    </span>
+                  </div>
+                )}
+
+                {feedback?.isTimedOut && (
+                  <div className="px-4 py-3.5 rounded-2xl border bg-amber-500/15 border-amber-400/50 text-amber-200 text-sm font-mono-tech font-bold flex items-center justify-between">
+                    <span>Not Answered — Saved to Supabase</span>
+                    <span>
+                      {currentIndex < questions.length - 1
+                        ? 'Loading next question...'
+                        : 'Submitting quiz...'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Strict Linear Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs font-mono-tech text-white/55">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[#ff2a85]" />
+                    No Skipping • No Backtracking • Fresh Timer Per Question
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-emerald-300">✓ {breakdown.correct}</span>
+                    <span className="text-rose-300">✗ {breakdown.wrong}</span>
+                    <span className="text-amber-300">− {breakdown.notAnswered} Not Answered</span>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>
