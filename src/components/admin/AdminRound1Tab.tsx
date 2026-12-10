@@ -5,10 +5,12 @@ import {
   Download,
   Edit3,
   Eye,
+  GraduationCap,
   Lock,
   Pause,
   Play,
   Plus,
+  Rocket,
   RotateCcw,
   Save,
   Search,
@@ -37,10 +39,11 @@ import {
   updateQuizQuestion,
   type QuizQuestionInput,
 } from '../../services/quizService';
-import { setRoundControlStatus } from '../../services/eventService';
+import { setRound1CategoryStatus, setRoundControlStatus } from '../../services/eventService';
 import type {
   GlobalEventState,
   QuizAttempt,
+  QuizCategory,
   QuizOptionKey,
   QuizQuestion,
   RoundControlStatus,
@@ -57,12 +60,15 @@ interface AdminRound1TabProps {
   globalEventState: GlobalEventState;
   round1Setting: RoundSetting;
   round1Timer: RoundTimer;
+  round1CategoryStatus: Record<QuizCategory, RoundControlStatus>;
+  onCategoryStatusChange: (next: Record<QuizCategory, RoundControlStatus>) => void;
   onStateChange: (next: GlobalEventState) => void;
   onTimerChange: (next: RoundTimer) => void;
   onError: (msg: string) => void;
 }
 
 const EMPTY_FORM: QuizQuestionInput = {
+  category: 'first_year',
   orderIndex: 1,
   question: '',
   optionA: '',
@@ -86,10 +92,13 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
   globalEventState,
   round1Setting,
   round1Timer,
+  round1CategoryStatus,
+  onCategoryStatusChange,
   onStateChange,
   onTimerChange,
   onError,
 }) => {
+  const [activeCategory, setActiveCategory] = useState<QuizCategory>('first_year');
   const [subTab, setSubTab] = useState<'leaderboard' | 'questions'>('leaderboard');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
@@ -108,10 +117,38 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
   const r1Status = globalEventState.round1Status;
   const r1Clock = useServerRoundCountdown(round1Timer);
 
-  // Analytics
+  const categoryQuestions = useMemo(
+    () => questions.filter((q) => (q.category ?? 'first_year') === activeCategory),
+    [questions, activeCategory]
+  );
+
+  const categoryAttempts = useMemo(
+    () => attempts.filter((a) => (a.category ?? 'first_year') === activeCategory),
+    [attempts, activeCategory]
+  );
+
+  const firstYearQCount = useMemo(
+    () => questions.filter((q) => (q.category ?? 'first_year') === 'first_year').length,
+    [questions]
+  );
+  const secondYearQCount = useMemo(
+    () => questions.filter((q) => (q.category ?? 'first_year') === 'second_year').length,
+    [questions]
+  );
+  const firstYearACount = useMemo(
+    () => attempts.filter((a) => (a.category ?? 'first_year') === 'first_year').length,
+    [attempts]
+  );
+  const secondYearACount = useMemo(
+    () => attempts.filter((a) => (a.category ?? 'first_year') === 'second_year').length,
+    [attempts]
+  );
+
+  // Analytics strictly scoped to the selected category section
   const stats = useMemo(() => {
-    const totalTeams = teams.length;
-    const completedAttempts = attempts.filter((a) => a.completed);
+    const registeredCatTeams = teams.filter((t) => t.quizCategory === activeCategory).length;
+    const totalTeams = Math.max(registeredCatTeams, categoryAttempts.length);
+    const completedAttempts = categoryAttempts.filter((a) => a.completed);
     const completedCount = completedAttempts.length;
     const remainingCount = Math.max(0, totalTeams - completedCount);
 
@@ -130,11 +167,11 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
       highestScore,
       lowestScore,
     };
-  }, [teams.length, attempts]);
+  }, [teams, activeCategory, categoryAttempts]);
 
   const rankedAttempts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const filtered = attempts.filter((a) => (a.teamName ?? '').toLowerCase().includes(q));
+    const filtered = categoryAttempts.filter((a) => (a.teamName ?? '').toLowerCase().includes(q));
     return [...filtered].sort((a, b) => {
       const totalA = a.score + (a.manualAdjustment || 0);
       const totalB = b.score + (b.manualAdjustment || 0);
@@ -144,7 +181,23 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
       const timeB = b.timeTakenSec || Number.MAX_SAFE_INTEGER;
       return timeA - timeB;
     });
-  }, [attempts, search]);
+  }, [categoryAttempts, search]);
+
+  const handleToggleCategoryLock = async (cat: QuizCategory) => {
+    setBusy(true);
+    try {
+      const current = round1CategoryStatus[cat];
+      const nextStatus: RoundControlStatus = current === 'locked' ? 'unlocked' : 'locked';
+      const nextMap = await setRound1CategoryStatus(cat, nextStatus);
+      onCategoryStatusChange(nextMap);
+      soundEngine.playClick();
+    } catch (err) {
+      soundEngine.playError();
+      onError(err instanceof Error ? err.message : 'Failed to toggle category quiz lock.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleControl = async (status: RoundControlStatus) => {
     setBusy(true);
@@ -212,6 +265,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
     soundEngine.playClick();
     const headers = [
       'Rank',
+      'Category',
       'Team Name',
       'Auto Score',
       'Manual Adjustment',
@@ -227,6 +281,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
     const rows = rankedAttempts.map((a, idx) =>
       [
         idx + 1,
+        activeCategory === 'second_year' ? 'Second Year' : 'First Year',
         a.teamName,
         a.score,
         a.manualAdjustment || 0,
@@ -246,7 +301,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `grand-tech-ai-round1-quiz-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `grand-tech-ai-round1-${activeCategory}-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -256,7 +311,8 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
     setEditingQuestion(null);
     setQForm({
       ...EMPTY_FORM,
-      orderIndex: questions.length + 1,
+      category: activeCategory,
+      orderIndex: categoryQuestions.length + 1,
     });
     setQuestionModalOpen(true);
   };
@@ -265,6 +321,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
     soundEngine.playClick();
     setEditingQuestion(q);
     setQForm({
+      category: q.category ?? activeCategory,
       orderIndex: q.orderIndex,
       question: q.question,
       optionA: q.optionA,
@@ -334,8 +391,8 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               ROUND 1: {round1Timer.status === 'paused' ? 'PAUSED' : r1Status.toUpperCase()}
             </span>
             <p className="text-xs text-white/70 mt-1">
-              {questions.length} questions configured • {round1Setting.perQuestionSeconds ?? 60}s per
-              question (Weground auto-advance)
+              {firstYearQCount} First Year • {secondYearQCount} Second Year •{' '}
+              {round1Setting.perQuestionSeconds ?? 60}s per question (Weground mode)
             </p>
           </div>
         </div>
@@ -422,7 +479,124 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
         </div>
       </section>
 
-      {/* 6 Round 1 Stats Cards */}
+      {/* Two Independent Round 1 Sections: First Year & Second Year */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {(
+          [
+            {
+              id: 'first_year' as QuizCategory,
+              title: 'First Year',
+              subtitle: 'Manage First Year Questions, Leaderboard, Results, CSV & Lock',
+              qCount: firstYearQCount,
+              aCount: firstYearACount,
+              icon: <GraduationCap className="w-5 h-5" />,
+              accent: 'cyan',
+            },
+            {
+              id: 'second_year' as QuizCategory,
+              title: 'Second Year',
+              subtitle: 'Manage Second Year Questions, Leaderboard, Results, CSV & Lock',
+              qCount: secondYearQCount,
+              aCount: secondYearACount,
+              icon: <Rocket className="w-5 h-5" />,
+              accent: 'pink',
+            },
+          ] as const
+        ).map((sec) => {
+          const isSelected = activeCategory === sec.id;
+          const catLocked = round1CategoryStatus[sec.id] === 'locked';
+          return (
+            <div
+              key={sec.id}
+              onClick={() => {
+                soundEngine.playClick();
+                setActiveCategory(sec.id);
+                setInspectedAttempt(null);
+              }}
+              className={`rounded-2xl p-4 sm:p-5 border transition cursor-pointer flex flex-col justify-between gap-3 ${
+                isSelected
+                  ? sec.accent === 'cyan'
+                    ? 'bg-gradient-to-br from-[#00f5d4]/15 via-[#120b28]/90 to-black/75 border-[#00f5d4] shadow-[0_0_24px_rgba(0,245,212,0.2)]'
+                    : 'bg-gradient-to-br from-[#ff2a85]/18 via-[#1a082c]/90 to-black/75 border-[#ff2a85] shadow-[0_0_24px_rgba(255,42,133,0.22)]'
+                  : 'glass-panel border-white/15 opacity-80 hover:opacity-100'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
+                      sec.accent === 'cyan'
+                        ? 'bg-[#00f5d4]/20 border-[#00f5d4]/45 text-[#00f5d4]'
+                        : 'bg-[#ff2a85]/20 border-[#ff2a85]/45 text-[#ff2a85]'
+                    }`}
+                  >
+                    {sec.icon}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-2xl text-white tracking-wider leading-none">
+                        {sec.title}
+                      </h3>
+                      {isSelected && (
+                        <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-mono-tech uppercase text-white">
+                          Active View
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-white/65 mt-0.5">{sec.subtitle}</p>
+                  </div>
+                </div>
+
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono-tech font-bold border uppercase shrink-0 ${
+                    catLocked
+                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-300'
+                      : 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                  }`}
+                >
+                  {catLocked ? 'LOCKED' : 'UNLOCKED'}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <div className="flex items-center gap-3 text-xs font-mono-tech text-white/75">
+                  <span>{sec.qCount} Questions</span>
+                  <span>•</span>
+                  <span>{sec.aCount} Attempts</span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleCategoryLock(sec.id);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                    catLocked
+                      ? 'bg-[#00f5d4]/20 border-[#00f5d4]/50 text-[#00f5d4] hover:bg-[#00f5d4]/30'
+                      : 'bg-rose-500/15 border-rose-400/45 text-rose-200 hover:bg-rose-500/25'
+                  }`}
+                >
+                  {catLocked ? (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Unlock {sec.title} Quiz</span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Lock {sec.title} Quiz</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 6 Category Stats Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         <div className="glass-panel rounded-2xl p-4">
           <div className="text-[11px] uppercase text-white/55">Registered Teams</div>
@@ -462,7 +636,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 : 'bg-white/5 border-white/15 text-white/70 hover:text-white'
             }`}
           >
-            Live Leaderboard ({attempts.length})
+            Live Leaderboard ({categoryAttempts.length})
           </button>
           <button
             type="button"
@@ -473,7 +647,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 : 'bg-white/5 border-white/15 text-white/70 hover:text-white'
             }`}
           >
-            Question Bank ({questions.length})
+            Question Bank ({categoryQuestions.length})
           </button>
         </div>
 
@@ -495,15 +669,16 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
               className="vice-btn-cyan px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              <span>Export CSV</span>
+              <span>Export {activeCategory === 'second_year' ? 'Second Year' : 'First Year'} CSV</span>
             </button>
-            {attempts.length > 0 && (
+            {categoryAttempts.length > 0 && (
               <button
                 type="button"
                 onClick={async () => {
-                  if (!window.confirm('Clear all Round 1 quiz attempts?')) return;
+                  const label = activeCategory === 'second_year' ? 'Second Year' : 'First Year';
+                  if (!window.confirm(`Clear all ${label} quiz attempts?`)) return;
                   try {
-                    await clearAllQuizAttempts();
+                    await clearAllQuizAttempts(activeCategory);
                     setInspectedAttempt(null);
                     soundEngine.playClick();
                   } catch (err) {
@@ -513,18 +688,18 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs text-rose-200 flex items-center gap-1.5 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear Attempts</span>
+                <span>Clear {activeCategory === 'second_year' ? '2nd Yr' : '1st Yr'} Attempts</span>
               </button>
             )}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2.5">
-            {questions.length === 0 && (
+            {categoryQuestions.length === 0 && (
               <button
                 type="button"
                 onClick={async () => {
                   try {
-                    await seedDefaultQuizQuestions();
+                    await seedDefaultQuizQuestions(activeCategory);
                     soundEngine.playMissionComplete();
                   } catch (err) {
                     onError(err instanceof Error ? err.message : 'Failed to seed questions.');
@@ -533,15 +708,17 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 className="vice-btn-cyan px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Seed 30 Default Questions</span>
+                <span>
+                  Seed 30 {activeCategory === 'second_year' ? 'Second Year' : 'First Year'} Questions
+                </span>
               </button>
             )}
-            {questions.some((q) => q.points !== 100) && (
+            {categoryQuestions.some((q) => q.points !== 100) && (
               <button
                 type="button"
                 onClick={async () => {
                   try {
-                    await setAllQuestionsPoints(100);
+                    await setAllQuestionsPoints(100, activeCategory);
                     soundEngine.playMissionComplete();
                   } catch (err) {
                     onError(
@@ -552,7 +729,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
                 className="vice-btn-cyan px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Set All Questions = 100 pts</span>
+                <span>Set All = 100 pts</span>
               </button>
             )}
             <button
@@ -669,7 +846,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
       {/* Question Bank List */}
       {subTab === 'questions' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {questions.map((q, idx) => (
+          {categoryQuestions.map((q, idx) => (
             <div
               key={q.id}
               className="glass-panel rounded-2xl p-4 border border-white/15 flex flex-col justify-between gap-3"
@@ -800,7 +977,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
 
             {/* Question-by-question breakdown */}
             <div className="space-y-2.5">
-              {questions.map((q, idx) => {
+              {categoryQuestions.map((q, idx) => {
                 const picked = inspectedAttempt.answersSnapshot[q.id];
                 const isCorrect = picked === q.correctOption;
                 return (
@@ -840,7 +1017,7 @@ export const AdminRound1Tab: React.FC<AdminRound1TabProps> = ({
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <h2 className="font-display text-3xl text-white tracking-wider">
-                {editingQuestion ? 'Edit Quiz Question' : 'Add New Quiz Question'}
+                {editingQuestion ? 'Edit' : 'Add'} {activeCategory === 'second_year' ? 'Second Year' : 'First Year'} Question
               </h2>
               <button
                 type="button"

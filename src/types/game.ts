@@ -26,6 +26,7 @@ export interface TeamDocument {
   createdAt: number;
   submittedAt: number | null;
   manualScore: number;
+  quizCategory?: QuizCategory | null;
   missions: MissionsMap;
 }
 
@@ -100,11 +101,13 @@ export interface RoundTimer {
 }
 
 // Round 1 Quiz Types
+export type QuizCategory = 'first_year' | 'second_year';
 export type QuizOptionKey = 'A' | 'B' | 'C' | 'D';
 export type QuizSnapshotValue = QuizOptionKey | 'NOT_ANSWERED';
 
 export interface QuizQuestion {
   id: string;
+  category: QuizCategory;
   orderIndex: number;
   question: string;
   optionA: string;
@@ -120,6 +123,7 @@ export interface QuizAttempt {
   id: string;
   teamId: string;
   teamName: string;
+  category: QuizCategory;
   score: number;
   manualAdjustment: number;
   totalQuestions: number;
@@ -135,6 +139,7 @@ export interface QuizAnswerRecord {
   attemptId: string;
   teamId: string;
   questionId: string;
+  category: QuizCategory;
   selectedOption: QuizOptionKey;
   isCorrect: boolean;
   updatedAt: number;

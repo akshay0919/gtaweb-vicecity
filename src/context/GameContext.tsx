@@ -4,6 +4,8 @@ import {
   type EventConfig,
   type GlobalEventState,
   type MissionId,
+  type QuizCategory,
+  type RoundControlStatus,
   type RoundSetting,
   type RoundTimer,
   type TeamDocument,
@@ -18,6 +20,7 @@ import {
   joinHeistTeam,
   leaveTeamSession,
   loadTeamById,
+  setTeamQuizCategory,
   submitFinalHeist as submitFinalHeistService,
   subscribeAuthUser,
   subscribeEventConfig,
@@ -25,8 +28,10 @@ import {
 } from '../services/teamService';
 import {
   DEFAULT_GLOBAL_EVENT_STATE,
+  DEFAULT_ROUND1_CATEGORY_STATUS,
   DEFAULT_ROUND_SETTINGS,
   subscribeGlobalEventState,
+  subscribeRound1CategoryStatuses,
   subscribeRoundSettings,
 } from '../services/eventService';
 import { soundEngine } from '../utils/sound';
@@ -37,10 +42,12 @@ interface GameContextValue {
   globalEventState: GlobalEventState;
   roundSettings: Record<'round1' | 'round2', RoundSetting>;
   roundTimers: Record<'round1' | 'round2', RoundTimer>;
+  round1CategoryStatus: Record<QuizCategory, RoundControlStatus>;
   loading: boolean;
   soundEnabled: boolean;
   toggleSound: () => void;
   joinTeam: (name: string) => Promise<TeamDocument>;
+  selectQuizCategory: (category: QuizCategory) => Promise<TeamDocument>;
   saveMissionSuccess: (missionId: MissionId, answer: unknown, score?: number) => Promise<TeamDocument>;
   finalizeHeist: () => Promise<TeamDocument>;
   resetSession: () => Promise<void>;
@@ -64,6 +71,9 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [roundTimers, setRoundTimers] = useState<Record<'round1' | 'round2', RoundTimer>>(
     DEFAULT_ROUND_TIMERS
   );
+  const [round1CategoryStatus, setRound1CategoryStatus] = useState<
+    Record<QuizCategory, RoundControlStatus>
+  >(DEFAULT_ROUND1_CATEGORY_STATUS);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(() => getStoredTeamId());
@@ -125,11 +135,15 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubTimers = subscribeRoundTimers((timers) => {
       setRoundTimers(timers);
     });
+    const unsubCategories = subscribeRound1CategoryStatuses((statuses) => {
+      setRound1CategoryStatus(statuses);
+    });
     return () => {
       unsubEvent();
       unsubGlobal();
       unsubSettings();
       unsubTimers();
+      unsubCategories();
     };
   }, []);
 
@@ -175,6 +189,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return joined;
   };
 
+  const selectQuizCategory = async (category: QuizCategory): Promise<TeamDocument> => {
+    if (!team) {
+      throw new Error('No active team session.');
+    }
+    const updated = await setTeamQuizCategory(team, category);
+    setTeam(updated);
+    soundEngine.playClick();
+    return updated;
+  };
+
   const saveMissionSuccess = async (
     missionId: MissionId,
     answer: unknown,
@@ -213,10 +237,12 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         globalEventState,
         roundSettings,
         roundTimers,
+        round1CategoryStatus,
         loading,
         soundEnabled,
         toggleSound,
         joinTeam,
+        selectQuizCategory,
         saveMissionSuccess,
         finalizeHeist,
         resetSession,

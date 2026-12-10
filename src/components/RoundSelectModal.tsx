@@ -1,9 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { BrainCircuit, CheckCircle2, Lock, MapPin, Play, Radio, ShieldCheck } from 'lucide-react';
+import {
+  BrainCircuit,
+  CheckCircle2,
+  GraduationCap,
+  Loader2,
+  Lock,
+  MapPin,
+  Play,
+  Radio,
+  Rocket,
+  ShieldCheck,
+} from 'lucide-react';
 import { useGame } from '../context/GameContext';
-import type { RoundControlStatus } from '../types/game';
+import type { QuizCategory, RoundControlStatus } from '../types/game';
 import { soundEngine } from '../utils/sound';
 
 interface RoundSelectModalProps {
@@ -38,18 +49,42 @@ function getStatusBadge(status: RoundControlStatus): { label: string; cls: strin
 }
 
 export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
-  const { team, globalEventState, roundSettings } = useGame();
+  const { team, globalEventState, roundSettings, round1CategoryStatus, selectQuizCategory } =
+    useGame();
   const navigate = useNavigate();
+  const [savingCategory, setSavingCategory] = useState<QuizCategory | null>(null);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
 
   if (!team) return null;
 
-  const r1Locked = globalEventState.round1Status === 'locked';
+  const selectedCategory = team.quizCategory ?? null;
+  const catLabel = selectedCategory === 'second_year' ? 'Second Year' : 'First Year';
+  const isCategoryLocked = selectedCategory
+    ? round1CategoryStatus[selectedCategory] === 'locked'
+    : false;
+  const r1Locked = globalEventState.round1Status === 'locked' || isCategoryLocked;
   const r2Locked = globalEventState.round2Status === 'locked';
-  const r1Badge = getStatusBadge(globalEventState.round1Status);
+  const r1Badge = r1Locked
+    ? getStatusBadge('locked')
+    : getStatusBadge(globalEventState.round1Status);
   const r2Badge = getStatusBadge(globalEventState.round2Status);
 
+  const handleChooseCategory = async (category: QuizCategory) => {
+    if (savingCategory || team.quizCategory) return;
+    setCategoryError(null);
+    setSavingCategory(category);
+    try {
+      await selectQuizCategory(category);
+    } catch (err) {
+      soundEngine.playError();
+      setCategoryError(err instanceof Error ? err.message : 'Unable to save category selection.');
+    } finally {
+      setSavingCategory(null);
+    }
+  };
+
   const handleEnterRound1 = () => {
-    if (r1Locked) {
+    if (r1Locked || !selectedCategory) {
       soundEngine.playError();
       return;
     }
@@ -94,92 +129,179 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
                     <span>Crew Verified • {team.name}</span>
                   </div>
                   <h2 className="font-display text-3xl sm:text-4xl text-white tracking-wider leading-none mt-0.5">
-                    Select Event Round
+                    {selectedCategory ? 'Select Event Round' : 'Choose Your Category'}
                   </h2>
                 </div>
               </div>
 
-              <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-mono-tech text-white/75 uppercase">
-                Live Organizer Sync
-              </span>
+              {selectedCategory ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#00f5d4]/15 border border-[#00f5d4]/45 text-[11px] font-mono-tech text-[#00f5d4] uppercase">
+                  <Lock className="w-3 h-3" />
+                  <span>{catLabel} • Locked</span>
+                </span>
+              ) : (
+                <span className="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-mono-tech text-white/75 uppercase">
+                  Required Once
+                </span>
+              )}
             </div>
 
-            <p className="text-sm text-white/75">
-              Choose an unlocked round below. Locked rounds unlock automatically in real time as soon
-              as the event organizer opens them.
-            </p>
+            {!selectedCategory ? (
+              <div className="space-y-5">
+                <p className="text-sm text-white/80">
+                  Select your year category for Round 1. Your choice is saved immediately in
+                  Supabase and <strong>cannot be changed</strong> after starting.
+                </p>
 
-            {/* Two Round Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Round 1 – Quiz */}
-              <div
-                className={`rounded-2xl p-5 border flex flex-col justify-between gap-4 transition ${
-                  r1Locked
-                    ? 'bg-black/45 border-white/15 opacity-80'
-                    : 'bg-gradient-to-br from-[#00f5d4]/15 via-[#140a2b]/85 to-black/75 border-[#00f5d4]/55 shadow-[0_0_28px_rgba(0,245,212,0.18)]'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="w-11 h-11 rounded-xl bg-[#00f5d4]/20 border border-[#00f5d4]/45 flex items-center justify-center text-[#00f5d4]">
-                      {r1Locked ? <Lock className="w-5 h-5" /> : <BrainCircuit className="w-6 h-6" />}
-                    </div>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono-tech font-bold border ${r1Badge.cls}`}
-                    >
-                      {r1Badge.label}
-                    </span>
+                {categoryError && (
+                  <div className="px-4 py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs">
+                    {categoryError}
                   </div>
+                )}
 
-                  <h3 className="font-display text-3xl text-white tracking-wider">
-                    {roundSettings.round1.title}
-                  </h3>
-                  <p className="text-xs text-white/75 mt-1.5 leading-relaxed">
-                    {roundSettings.round1.description}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-mono-tech text-white/70">
-                    <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-white/10">
-                      {roundSettings.round1.totalQuestions} MCQs
-                    </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-white/10">
-                      {roundSettings.round1.durationMinutes} Mins
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  {r1Locked && (
-                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/35 text-xs text-amber-200">
-                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                      <span>This round is currently locked by the organizer.</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <button
+                    type="button"
+                    disabled={Boolean(savingCategory)}
+                    onClick={() => handleChooseCategory('first_year')}
+                    className="text-left rounded-2xl p-6 border bg-gradient-to-br from-[#00f5d4]/15 via-[#140a2b]/85 to-black/75 border-[#00f5d4]/55 hover:border-[#00f5d4] shadow-[0_0_28px_rgba(0,245,212,0.18)] transition space-y-3 cursor-pointer disabled:opacity-60"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="w-12 h-12 rounded-xl bg-[#00f5d4]/20 border border-[#00f5d4]/45 flex items-center justify-center text-[#00f5d4]">
+                        {savingCategory === 'first_year' ? (
+                          <Loader2 className="w-6 h-6 animate-spin" />
+                        ) : (
+                          <GraduationCap className="w-6 h-6" />
+                        )}
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#00f5d4]/15 border border-[#00f5d4]/40 text-[10px] font-mono-tech text-[#00f5d4] uppercase">
+                        30 MCQs
+                      </span>
                     </div>
-                  )}
+                    <div>
+                      <h3 className="font-display text-4xl text-white tracking-wider">
+                        First Year
+                      </h3>
+                      <p className="text-xs text-white/75 mt-1">
+                        Foundational coding, logic, binary, web, and AI fundamentals question bank.
+                      </p>
+                    </div>
+                  </button>
 
                   <button
                     type="button"
-                    disabled={r1Locked}
-                    onClick={handleEnterRound1}
-                    className={`w-full game-bevel-sm py-3.5 px-4 font-display text-2xl tracking-wider flex items-center justify-center gap-2 transition ${
-                      r1Locked
-                        ? 'bg-white/10 border border-white/15 text-white/40 cursor-not-allowed'
-                        : 'vice-btn-cyan cursor-pointer'
-                    }`}
+                    disabled={Boolean(savingCategory)}
+                    onClick={() => handleChooseCategory('second_year')}
+                    className="text-left rounded-2xl p-6 border bg-gradient-to-br from-[#ff2a85]/20 via-[#1f0830]/85 to-black/75 border-[#ff2a85]/55 hover:border-[#ff2a85] shadow-[0_0_28px_rgba(255,42,133,0.18)] transition space-y-3 cursor-pointer disabled:opacity-60"
                   >
-                    {r1Locked ? (
-                      <>
-                        <Lock className="w-4 h-4" />
-                        <span>ROUND 1 LOCKED</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-4 h-4 fill-current" />
-                        <span>ENTER ROUND 1</span>
-                      </>
-                    )}
+                    <div className="flex items-center justify-between">
+                      <div className="w-12 h-12 rounded-xl bg-[#ff2a85]/20 border border-[#ff2a85]/45 flex items-center justify-center text-[#ff2a85]">
+                        {savingCategory === 'second_year' ? (
+                          <Loader2 className="w-6 h-6 animate-spin" />
+                        ) : (
+                          <Rocket className="w-6 h-6" />
+                        )}
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#ff2a85]/15 border border-[#ff2a85]/40 text-[10px] font-mono-tech text-[#ff85bc] uppercase">
+                        30 MCQs
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="font-display text-4xl text-white tracking-wider">
+                        Second Year
+                      </h3>
+                      <p className="text-xs text-white/75 mt-1">
+                        DSA, OS, DBMS, Networking, OOP, System Design, and Applied AI engineering.
+                      </p>
+                    </div>
                   </button>
                 </div>
               </div>
+            ) : (
+              <>
+                <p className="text-sm text-white/75">
+                  Choose an unlocked round below. Locked rounds unlock automatically in real time
+                  as soon as the event organizer opens them.
+                </p>
+
+                {/* Two Round Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {/* Round 1 – Quiz */}
+                  <div
+                    className={`rounded-2xl p-5 border flex flex-col justify-between gap-4 transition ${
+                      r1Locked
+                        ? 'bg-black/45 border-white/15 opacity-80'
+                        : 'bg-gradient-to-br from-[#00f5d4]/15 via-[#140a2b]/85 to-black/75 border-[#00f5d4]/55 shadow-[0_0_28px_rgba(0,245,212,0.18)]'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div className="w-11 h-11 rounded-xl bg-[#00f5d4]/20 border border-[#00f5d4]/45 flex items-center justify-center text-[#00f5d4]">
+                          {r1Locked ? <Lock className="w-5 h-5" /> : <BrainCircuit className="w-6 h-6" />}
+                        </div>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono-tech font-bold border ${r1Badge.cls}`}
+                        >
+                          {r1Badge.label}
+                        </span>
+                      </div>
+
+                      <h3 className="font-display text-3xl text-white tracking-wider">
+                        {roundSettings.round1.title}
+                      </h3>
+                      <p className="text-xs text-white/75 mt-1.5 leading-relaxed">
+                        {roundSettings.round1.description}
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-mono-tech text-white/70">
+                        <span className="px-2.5 py-1 rounded-lg bg-[#00f5d4]/15 border border-[#00f5d4]/40 text-[#00f5d4]">
+                          {catLabel}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-white/10">
+                          {roundSettings.round1.totalQuestions} MCQs
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-white/10">
+                          {roundSettings.round1.perQuestionSeconds ?? 60}s / Question
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {r1Locked && (
+                        <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/35 text-xs text-amber-200">
+                          <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                          <span>
+                            {isCategoryLocked
+                              ? `${catLabel} quiz is currently locked by the organizer.`
+                              : 'This round is currently locked by the organizer.'}
+                          </span>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={r1Locked}
+                        onClick={handleEnterRound1}
+                        className={`w-full game-bevel-sm py-3.5 px-4 font-display text-2xl tracking-wider flex items-center justify-center gap-2 transition ${
+                          r1Locked
+                            ? 'bg-white/10 border border-white/15 text-white/40 cursor-not-allowed'
+                            : 'vice-btn-cyan cursor-pointer'
+                        }`}
+                      >
+                        {r1Locked ? (
+                          <>
+                            <Lock className="w-4 h-4" />
+                            <span>ROUND 1 LOCKED</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-4 h-4 fill-current" />
+                            <span>ENTER {catLabel.toUpperCase()} QUIZ</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
 
               {/* Round 2 – Vice City Heist */}
               <div
@@ -256,6 +378,8 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
                 </div>
               </div>
             </div>
+              </>
+            )}
           </motion.div>
         </motion.div>
       )}

@@ -66,6 +66,7 @@ export const Round1QuizPage: React.FC = () => {
     globalEventState,
     roundSettings,
     roundTimers,
+    round1CategoryStatus,
     loading,
     soundEnabled,
     toggleSound,
@@ -73,6 +74,8 @@ export const Round1QuizPage: React.FC = () => {
   const navigate = useNavigate();
 
   const perQuestionSec = Math.max(5, roundSettings.round1.perQuestionSeconds ?? 60);
+  const category = team?.quizCategory ?? null;
+  const catLabel = category === 'second_year' ? 'Second Year' : 'First Year';
 
   const [rawQuestions, setRawQuestions] = useState<QuizQuestion[]>([]);
   const [questionsLoaded, setQuestionsLoaded] = useState(false);
@@ -102,35 +105,41 @@ export const Round1QuizPage: React.FC = () => {
 
   const r1Timer = roundTimers.round1;
   const r1Status = globalEventState.round1Status;
+  const isCategoryLocked = category ? round1CategoryStatus[category] === 'locked' : false;
   const isEnded = r1Status === 'ended' || r1Timer.status === 'ended';
   const isPaused = !isEnded && r1Timer.status === 'paused';
   const isActive =
     !isEnded &&
+    !isCategoryLocked &&
     (r1Timer.status === 'running' || r1Timer.status === 'paused' || r1Status === 'active');
-  const isStandby = !isEnded && !isActive && r1Status === 'unlocked';
+  const isStandby = !isEnded && !isActive && !isCategoryLocked && r1Status === 'unlocked';
 
-  // Redirect if not authenticated or Round 1 is locked
+  // Redirect if not authenticated, category not chosen, or Round 1 / category is locked
   useEffect(() => {
-    if (!loading && !team) {
+    if (loading) return;
+    if (!team) {
       navigate('/login', { replace: true });
-    } else if (!loading && team && r1Status === 'locked') {
+    } else if (!team.quizCategory) {
+      navigate('/login', { replace: true });
+    } else if (r1Status === 'locked' || (isCategoryLocked && !attempt?.completed)) {
       navigate('/login', { replace: true });
     }
-  }, [loading, team, r1Status, navigate]);
+  }, [loading, team, r1Status, isCategoryLocked, attempt?.completed, navigate]);
 
-  // Subscribe to quiz questions from Supabase
+  // Subscribe to quiz questions from Supabase filtered by participant's locked category
   useEffect(() => {
+    if (!category) return;
     const unsub = subscribeQuizQuestions((list) => {
       const limit = roundSettings.round1.totalQuestions || 30;
       setRawQuestions(list.slice(0, limit));
       setQuestionsLoaded(true);
-    });
+    }, category);
     return () => unsub();
-  }, [roundSettings.round1.totalQuestions]);
+  }, [category, roundSettings.round1.totalQuestions]);
 
-  // Subscribe / initialize team's single QuizAttempt
+  // Subscribe / initialize team's single QuizAttempt for their locked category
   useEffect(() => {
-    if (!team) return;
+    if (!team || !category) return;
     const unsubAttempt = subscribeTeamQuizAttempt(team.id, (existing) => {
       if (existing) {
         setAttempt(existing);
@@ -138,7 +147,11 @@ export const Round1QuizPage: React.FC = () => {
     });
 
     if (isActive && questionsLoaded) {
-      getOrCreateQuizAttempt(team, questions.length || roundSettings.round1.totalQuestions)
+      getOrCreateQuizAttempt(
+        team,
+        questions.length || roundSettings.round1.totalQuestions,
+        category
+      )
         .then((att) => setAttempt(att))
         .catch((err) => {
           setError(err instanceof Error ? err.message : 'Unable to initialize quiz session.');
@@ -146,7 +159,7 @@ export const Round1QuizPage: React.FC = () => {
     }
 
     return () => unsubAttempt();
-  }, [team, isActive, questionsLoaded, questions.length, roundSettings.round1.totalQuestions]);
+  }, [team, category, isActive, questionsLoaded, questions.length, roundSettings.round1.totalQuestions]);
 
   // On initial load / refresh, jump directly to first unvisited question (no backtracking / no skipping)
   useEffect(() => {
@@ -418,7 +431,7 @@ export const Round1QuizPage: React.FC = () => {
     return { correct, wrong, answered, notAnswered };
   }, [attempt, questions]);
 
-  if (loading || !team) {
+  if (loading || !team || !category) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#090414] text-white gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-[#00f5d4]" />
@@ -489,7 +502,7 @@ export const Round1QuizPage: React.FC = () => {
             </button>
             <div>
               <span className="text-[10px] font-mono-tech uppercase tracking-[0.22em] text-[#00f5d4]">
-                Round 1 – Quiz • {team.name}
+                Round 1 ({catLabel}) • {team.name}
               </span>
               <h1 className="font-display text-2xl sm:text-3xl leading-none tracking-wider text-white">
                 Vice City Tech Gauntlet
@@ -945,7 +958,7 @@ export const Round1QuizPage: React.FC = () => {
         </div>
 
         {/* Right Side (Desktop) / Below Quiz (Mobile): Live Leaderboard */}
-        <Round1Leaderboard currentTeamId={team.id} questions={questions} />
+        <Round1Leaderboard currentTeamId={team.id} category={category} questions={questions} />
       </main>
     </div>
   );

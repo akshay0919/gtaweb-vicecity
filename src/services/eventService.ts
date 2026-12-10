@@ -4,6 +4,7 @@ import {
   ROUND1_DEFAULT_DURATION_MS,
   type EventStatus,
   type GlobalEventState,
+  type QuizCategory,
   type RoundControlStatus,
   type RoundSetting,
 } from '../types/game';
@@ -30,7 +31,15 @@ interface RoundSettingRow {
 }
 
 const ROUND1_QUESTION_TIMER_ID = 'round1_q_timer';
+const ROUND1_CAT_FIRST_YEAR_ID = 'round1_cat_first_year';
+const ROUND1_CAT_SECOND_YEAR_ID = 'round1_cat_second_year';
+const LOCAL_CAT_STATUS_KEY = 'gta_vice_round1_category_status_v1';
+const LOCAL_CAT_STATUS_UPDATED = 'gta-local-round1-cat-status-updated';
 export const DEFAULT_ROUND1_QUESTION_SECONDS = 60;
+export const DEFAULT_ROUND1_CATEGORY_STATUS: Record<QuizCategory, RoundControlStatus> = {
+  first_year: 'unlocked',
+  second_year: 'unlocked',
+};
 
 const LOCAL_EVENT_STATE_KEY = 'gta_vice_global_event_state_v1';
 const LOCAL_EVENT_STATE_UPDATED = 'gta-local-event-state-updated';
@@ -390,4 +399,115 @@ export async function saveRoundSetting(
   }
 
   return updated;
+}
+
+function readLocalCategoryStatuses(): Record<QuizCategory, RoundControlStatus> {
+  try {
+    const raw = localStorage.getItem(LOCAL_CAT_STATUS_KEY);
+    return raw
+      ? { ...DEFAULT_ROUND1_CATEGORY_STATUS, ...(JSON.parse(raw) as Record<QuizCategory, RoundControlStatus>) }
+      : DEFAULT_ROUND1_CATEGORY_STATUS;
+  } catch {
+    return DEFAULT_ROUND1_CATEGORY_STATUS;
+  }
+}
+
+export function subscribeRound1CategoryStatuses(
+  callback: (statuses: Record<QuizCategory, RoundControlStatus>) => void
+): () => void {
+  if (isSupabaseConfigured && supabase) {
+    const client = supabase;
+    let active = true;
+    const fetchStatuses = async () => {
+      const { data, error } = await client
+        .from('round_settings')
+        .select('*')
+        .in('id', [ROUND1_CAT_FIRST_YEAR_ID, ROUND1_CAT_SECOND_YEAR_ID]);
+      if (!active) return;
+      if (error || !data) {
+        callback(DEFAULT_ROUND1_CATEGORY_STATUS);
+        return;
+      }
+      const next: Record<QuizCategory, RoundControlStatus> = {
+        ...DEFAULT_ROUND1_CATEGORY_STATUS,
+      };
+      (data as RoundSettingRow[]).forEach((row) => {
+        const status = row.description as RoundControlStatus;
+        if (row.id === ROUND1_CAT_FIRST_YEAR_ID && (status === 'locked' || status === 'unlocked' || status === 'active' || status === 'ended')) {
+          next.first_year = status;
+        } else if (row.id === ROUND1_CAT_SECOND_YEAR_ID && (status === 'locked' || status === 'unlocked' || status === 'active' || status === 'ended')) {
+          next.second_year = status;
+        }
+      });
+      callback(next);
+    };
+    fetchStatuses();
+
+    const channel = client
+      .channel(`round1-cat-statuses-${++eventSeq}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'round_settings' },
+        () => {
+          fetchStatuses();
+        }
+      )
+      .subscribe();
+
+    const pollId = window.setInterval(fetchStatuses, 5000);
+
+    return () => {
+      active = false;
+      window.clearInterval(pollId);
+      client.removeChannel(channel);
+    };
+  }
+
+  const emit = () => callback(readLocalCategoryStatuses());
+  emit();
+  window.addEventListener(LOCAL_CAT_STATUS_UPDATED, emit);
+  window.addEventListener('storage', emit);
+  return () => {
+    window.removeEventListener(LOCAL_CAT_STATUS_UPDATED, emit);
+    window.removeEventListener('storage', emit);
+  };
+}
+
+export async function setRound1CategoryStatus(
+  category: QuizCategory,
+  status: RoundControlStatus
+): Promise<Record<QuizCategory, RoundControlStatus>> {
+  const rowId = category === 'first_year' ? ROUND1_CAT_FIRST_YEAR_ID : ROUND1_CAT_SECOND_YEAR_ID;
+  const now = Date.now();
+
+  if (isSupabaseConfigured && supabase) {
+    const row: RoundSettingRow = {
+      id: rowId,
+      title: category === 'first_year' ? 'Round 1 First Year Status' : 'Round 1 Second Year Status',
+      description: status,
+      duration_minutes: 60,
+      total_questions: 30,
+      updated_at: now,
+    };
+    const { error } = await supabase.from('round_settings').upsert(row);
+    if (error) throw new Error(error.message);
+
+    const current = { ...DEFAULT_ROUND1_CATEGORY_STATUS };
+    const { data } = await supabase
+      .from('round_settings')
+      .select('*')
+      .in('id', [ROUND1_CAT_FIRST_YEAR_ID, ROUND1_CAT_SECOND_YEAR_ID]);
+    (data as RoundSettingRow[] | null)?.forEach((r) => {
+      const s = r.description as RoundControlStatus;
+      if (r.id === ROUND1_CAT_FIRST_YEAR_ID) current.first_year = s;
+      if (r.id === ROUND1_CAT_SECOND_YEAR_ID) current.second_year = s;
+    });
+    current[category] = status;
+    return current;
+  }
+
+  const next = { ...readLocalCategoryStatuses(), [category]: status };
+  localStorage.setItem(LOCAL_CAT_STATUS_KEY, JSON.stringify(next));
+  window.dispatchEvent(new Event(LOCAL_CAT_STATUS_UPDATED));
+  return next;
 }

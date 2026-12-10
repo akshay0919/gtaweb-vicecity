@@ -7,6 +7,7 @@ import {
   type EventConfig,
   type EventStatus,
   type MissionId,
+  type QuizCategory,
   type TeamDocument,
 } from '../types/game';
 
@@ -24,6 +25,7 @@ interface TeamRow {
   created_at: number;
   submitted_at: number | null;
   manual_score: number;
+  quiz_category?: QuizCategory | null;
   missions: TeamDocument['missions'];
 }
 
@@ -62,6 +64,7 @@ function mapTeamRow(row: TeamRow): TeamDocument {
     createdAt: Number(row.created_at),
     submittedAt: row.submitted_at != null ? Number(row.submitted_at) : null,
     manualScore: Number(row.manual_score ?? 0),
+    quizCategory: row.quiz_category ?? null,
     missions: row.missions ?? createEmptyMissions(),
   };
 }
@@ -203,12 +206,40 @@ export async function joinHeistTeam(teamName: string): Promise<TeamDocument> {
     createdAt: Date.now(),
     submittedAt: null,
     manualScore: 0,
+    quizCategory: null,
     missions: createEmptyMissions(),
   };
   teams[uid] = newTeam;
   writeLocalTeams(teams);
   localStorage.setItem(LOCAL_ACTIVE_TEAM_KEY, uid);
   return newTeam;
+}
+
+export async function setTeamQuizCategory(
+  team: TeamDocument,
+  category: QuizCategory
+): Promise<TeamDocument> {
+  // Participants cannot switch categories after selecting/starting
+  if (team.quizCategory) {
+    return team;
+  }
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('teams')
+      .update({ quiz_category: category })
+      .eq('id', team.id)
+      .select()
+      .single<TeamRow>();
+    if (error) throw new Error(error.message);
+    return mapTeamRow(data);
+  }
+
+  const teams = readLocalTeams();
+  const updated: TeamDocument = { ...team, quizCategory: category };
+  teams[team.id] = updated;
+  writeLocalTeams(teams);
+  return updated;
 }
 
 export function getStoredTeamId(): string | null {

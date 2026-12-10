@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Crown, Radio, Trophy, XCircle } from 'lucide-react';
 import { subscribeAllQuizAttempts } from '../services/quizService';
-import type { QuizAttempt, QuizQuestion } from '../types/game';
+import type { QuizAttempt, QuizCategory, QuizQuestion } from '../types/game';
 
 interface Round1LeaderboardProps {
   currentTeamId: string;
+  category: QuizCategory;
   questions: QuizQuestion[];
 }
 
@@ -18,6 +19,7 @@ interface RankedQuizEntry {
 
 export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
   currentTeamId,
+  category,
   questions,
 }) => {
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
@@ -25,9 +27,9 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
   useEffect(() => {
     const unsub = subscribeAllQuizAttempts((list) => {
       setAttempts(list);
-    });
+    }, category);
     return () => unsub();
-  }, []);
+  }, [category]);
 
   const questionAnswerMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -85,7 +87,7 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
             <div className="flex items-center gap-1.5">
               <Radio className="w-3 h-3 text-[#00f5d4] animate-pulse" />
               <span className="text-[10px] font-mono-tech uppercase tracking-widest text-[#00f5d4]">
-                Round 1 Live
+                {category === 'second_year' ? 'Second Year • Live' : 'First Year • Live'}
               </span>
             </div>
             <h2 className="font-display text-2xl leading-none tracking-wider text-white">

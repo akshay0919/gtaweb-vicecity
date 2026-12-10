@@ -30,9 +30,11 @@ import {
 } from '../services/teamService';
 import {
   DEFAULT_GLOBAL_EVENT_STATE,
+  DEFAULT_ROUND1_CATEGORY_STATUS,
   DEFAULT_ROUND_SETTINGS,
   setRoundControlStatus,
   subscribeGlobalEventState,
+  subscribeRound1CategoryStatuses,
   subscribeRoundSettings,
 } from '../services/eventService';
 import {
@@ -53,6 +55,7 @@ import {
   type EventConfig,
   type GlobalEventState,
   type QuizAttempt,
+  type QuizCategory,
   type QuizQuestion,
   type RoundControlStatus,
   type RoundSetting,
@@ -93,6 +96,9 @@ export const AdminPage: React.FC = () => {
   const [roundTimers, setRoundTimers] = useState<Record<'round1' | 'round2', RoundTimer>>(
     DEFAULT_ROUND_TIMERS
   );
+  const [round1CategoryStatus, setRound1CategoryStatus] = useState<
+    Record<QuizCategory, RoundControlStatus>
+  >(DEFAULT_ROUND1_CATEGORY_STATUS);
   const [globalBusy, setGlobalBusy] = useState(false);
 
   const expectedPasscode = (import.meta.env.VITE_ADMIN_PASSCODE as string | undefined) || 'VICE2026';
@@ -111,6 +117,7 @@ export const AdminPage: React.FC = () => {
       unsubs.push(subscribeGlobalEventState(setGlobalEventState));
       unsubs.push(subscribeRoundSettings(setRoundSettings));
       unsubs.push(subscribeRoundTimers(setRoundTimers));
+      unsubs.push(subscribeRound1CategoryStatuses(setRound1CategoryStatus));
       unsubs.push(subscribeQuizQuestions(setQuestions));
       unsubs.push(subscribeAllQuizAttempts(setAttempts));
     })();
@@ -553,6 +560,8 @@ export const AdminPage: React.FC = () => {
             globalEventState={globalEventState}
             round1Setting={roundSettings.round1}
             round1Timer={roundTimers.round1}
+            round1CategoryStatus={round1CategoryStatus}
+            onCategoryStatusChange={setRound1CategoryStatus}
             onStateChange={setGlobalEventState}
             onTimerChange={(next) => setRoundTimers((prev) => ({ ...prev, round1: next }))}
             onError={setActionError}
