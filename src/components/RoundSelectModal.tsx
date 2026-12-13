@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   BrainCircuit,
   CheckCircle2,
+  CreditCard,
   GraduationCap,
   Loader2,
   Lock,
@@ -11,6 +12,7 @@ import {
   Play,
   Radio,
   Rocket,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { useGame } from '../context/GameContext';
@@ -49,8 +51,14 @@ function getStatusBadge(status: RoundControlStatus): { label: string; cls: strin
 }
 
 export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
-  const { team, globalEventState, roundSettings, round1CategoryStatus, selectQuizCategory } =
-    useGame();
+  const {
+    team,
+    globalEventState,
+    roundSettings,
+    round1CategoryStatus,
+    round3Config,
+    selectQuizCategory,
+  } = useGame();
   const navigate = useNavigate();
   const [savingCategory, setSavingCategory] = useState<QuizCategory | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
@@ -64,10 +72,13 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
     : false;
   const r1Locked = globalEventState.round1Status === 'locked' || isCategoryLocked;
   const r2Locked = globalEventState.round2Status === 'locked';
+  const r3Locked = round3Config.status === 'locked';
+  const r3Qualified = Boolean(team.round3Qualified);
   const r1Badge = r1Locked
     ? getStatusBadge('locked')
     : getStatusBadge(globalEventState.round1Status);
   const r2Badge = getStatusBadge(globalEventState.round2Status);
+  const r3Badge = getStatusBadge(round3Config.status);
 
   const handleChooseCategory = async (category: QuizCategory) => {
     if (savingCategory || team.quizCategory) return;
@@ -101,6 +112,15 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
     navigate(team.submitted ? '/result' : '/dashboard');
   };
 
+  const handleEnterRound3 = () => {
+    if (r3Locked || !r3Qualified) {
+      soundEngine.playError();
+      return;
+    }
+    soundEngine.playClick();
+    navigate('/round3');
+  };
+
   return (
     <AnimatePresence>
       {open && (
@@ -115,7 +135,9 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 12 }}
             transition={{ duration: 0.3 }}
-            className="w-full max-w-3xl glass-panel-pink rounded-3xl p-6 sm:p-8 space-y-6 my-auto"
+            className={`w-full ${
+              selectedCategory ? 'max-w-5xl' : 'max-w-3xl'
+            } glass-panel-pink rounded-3xl p-6 sm:p-8 space-y-6 my-auto`}
           >
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/15 pb-4">
@@ -224,8 +246,8 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
                   as soon as the event organizer opens them.
                 </p>
 
-                {/* Two Round Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* Round Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   {/* Round 1 – Quiz */}
                   <div
                     className={`rounded-2xl p-5 border flex flex-col justify-between gap-4 transition ${
@@ -372,6 +394,98 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
                       <>
                         <Play className="w-4 h-4 fill-white" />
                         <span>{team.submitted ? 'VIEW ROUND 2 RESULT' : 'ENTER ROUND 2'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Round 3 – Final Challenge Draw */}
+              <div
+                className={`rounded-2xl p-5 border flex flex-col justify-between gap-4 transition ${
+                  r3Locked || !r3Qualified
+                    ? 'bg-black/45 border-white/15 opacity-80'
+                    : 'bg-gradient-to-br from-[#ffd166]/20 via-[#1b0e2e]/85 to-black/75 border-[#ffd166]/55 shadow-[0_0_28px_rgba(255,209,102,0.18)]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="w-11 h-11 rounded-xl bg-[#ffd166]/20 border border-[#ffd166]/45 flex items-center justify-center text-[#ffd166]">
+                      {r3Locked ? (
+                        <Lock className="w-5 h-5" />
+                      ) : !r3Qualified ? (
+                        <ShieldAlert className="w-5 h-5 text-rose-300" />
+                      ) : (
+                        <CreditCard className="w-6 h-6" />
+                      )}
+                    </div>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono-tech font-bold border ${r3Badge.cls}`}
+                    >
+                      {r3Badge.label}
+                    </span>
+                  </div>
+
+                  <h3 className="font-display text-3xl text-white tracking-wider">
+                    Round 3 – Final Draw
+                  </h3>
+                  <p className="text-xs text-white/75 mt-1.5 leading-relaxed">
+                    Qualified teams pick one numbered card to reveal a unique problem statement.
+                  </p>
+
+                  <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-mono-tech text-white/70">
+                    <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-white/10">
+                      {round3Config.cardCount} Cards
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-lg border ${
+                        r3Qualified
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                          : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
+                      }`}
+                    >
+                      {r3Qualified ? 'Qualified' : 'Not Qualified'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {r3Locked ? (
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/35 text-xs text-amber-200">
+                      <Lock className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <span>This round is currently locked by the organizer.</span>
+                    </div>
+                  ) : !r3Qualified ? (
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-400/35 text-xs text-rose-200">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-300" />
+                      <span>You have not qualified for Round 3.</span>
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    disabled={r3Locked || !r3Qualified}
+                    onClick={handleEnterRound3}
+                    className={`w-full game-bevel-sm py-3.5 px-4 font-display text-2xl tracking-wider flex items-center justify-center gap-2 transition ${
+                      r3Locked || !r3Qualified
+                        ? 'bg-white/10 border border-white/15 text-white/40 cursor-not-allowed'
+                        : 'bg-gradient-to-r from-[#ffd166] to-[#ff7b00] text-[#050914] cursor-pointer shadow-[0_0_24px_rgba(255,209,102,0.35)]'
+                    }`}
+                  >
+                    {r3Locked ? (
+                      <>
+                        <Lock className="w-4 h-4" />
+                        <span>ROUND 3 LOCKED</span>
+                      </>
+                    ) : !r3Qualified ? (
+                      <>
+                        <ShieldAlert className="w-4 h-4" />
+                        <span>NOT QUALIFIED</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>ENTER ROUND 3</span>
                       </>
                     )}
                   </button>

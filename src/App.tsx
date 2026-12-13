@@ -6,6 +6,7 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { Round1QuizPage } from './pages/Round1QuizPage';
+import { Round3Page } from './pages/Round3Page';
 import { ResultPage } from './pages/ResultPage';
 import { AdminPage } from './pages/AdminPage';
 
@@ -83,6 +84,14 @@ const AnimatedRoutes: React.FC = () => {
         element={
           <PageWrapper>
             <Round1QuizPage />
+          </PageWrapper>
+        }
+      />
+      <Route
+        path="/round3"
+        element={
+          <PageWrapper>
+            <Round3Page />
           </PageWrapper>
         }
       />

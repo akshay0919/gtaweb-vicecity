@@ -27,6 +27,7 @@ export interface TeamDocument {
   submittedAt: number | null;
   manualScore: number;
   quizCategory?: QuizCategory | null;
+  round3Qualified?: boolean;
   missions: MissionsMap;
 }
 
@@ -100,7 +101,24 @@ export interface RoundTimer {
   updatedAt: number;
 }
 
-// Round 1 Quiz Types
+// Round 3 Challenge Assignment Types
+export type Round3Status = 'locked' | 'unlocked' | 'active';
+
+export interface Round3Config {
+  status: Round3Status;
+  cardCount: number;
+  shuffleSeed: number;
+  updatedAt: number;
+}
+
+export interface Round3Assignment {
+  id: string;
+  teamId: string;
+  teamName: string;
+  selectedCardNumber: number;
+  assignedProblemNumber: number;
+  createdAt: number;
+}
 export type QuizCategory = 'first_year' | 'second_year';
 export type QuizOptionKey = 'A' | 'B' | 'C' | 'D';
 

@@ -5,11 +5,16 @@ import {
   type GlobalEventState,
   type MissionId,
   type QuizCategory,
+  type Round3Config,
   type RoundControlStatus,
   type RoundSetting,
   type RoundTimer,
   type TeamDocument,
 } from '../types/game';
+import {
+  DEFAULT_ROUND3_CONFIG,
+  subscribeRound3Config,
+} from '../services/round3Service';
 import {
   DEFAULT_ROUND_TIMERS,
   subscribeRoundTimers,
@@ -43,6 +48,7 @@ interface GameContextValue {
   roundSettings: Record<'round1' | 'round2', RoundSetting>;
   roundTimers: Record<'round1' | 'round2', RoundTimer>;
   round1CategoryStatus: Record<QuizCategory, RoundControlStatus>;
+  round3Config: Round3Config;
   loading: boolean;
   soundEnabled: boolean;
   toggleSound: () => void;
@@ -74,6 +80,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [round1CategoryStatus, setRound1CategoryStatus] = useState<
     Record<QuizCategory, RoundControlStatus>
   >(DEFAULT_ROUND1_CATEGORY_STATUS);
+  const [round3Config, setRound3Config] = useState<Round3Config>(DEFAULT_ROUND3_CONFIG);
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(() => getStoredTeamId());
@@ -138,12 +145,16 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubCategories = subscribeRound1CategoryStatuses((statuses) => {
       setRound1CategoryStatus(statuses);
     });
+    const unsubRound3 = subscribeRound3Config((cfg) => {
+      setRound3Config(cfg);
+    });
     return () => {
       unsubEvent();
       unsubGlobal();
       unsubSettings();
       unsubTimers();
       unsubCategories();
+      unsubRound3();
     };
   }, []);
 
@@ -238,6 +249,7 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
         roundSettings,
         roundTimers,
         round1CategoryStatus,
+        round3Config,
         loading,
         soundEnabled,
         toggleSound,

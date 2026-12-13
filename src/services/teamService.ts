@@ -26,6 +26,7 @@ interface TeamRow {
   submitted_at: number | null;
   manual_score: number;
   quiz_category?: QuizCategory | null;
+  round3_qualified?: boolean;
   missions: TeamDocument['missions'];
 }
 
@@ -65,6 +66,7 @@ function mapTeamRow(row: TeamRow): TeamDocument {
     submittedAt: row.submitted_at != null ? Number(row.submitted_at) : null,
     manualScore: Number(row.manual_score ?? 0),
     quizCategory: row.quiz_category ?? null,
+    round3Qualified: Boolean(row.round3_qualified ?? false),
     missions: row.missions ?? createEmptyMissions(),
   };
 }
@@ -207,6 +209,7 @@ export async function joinHeistTeam(teamName: string): Promise<TeamDocument> {
     submittedAt: null,
     manualScore: 0,
     quizCategory: null,
+    round3Qualified: false,
     missions: createEmptyMissions(),
   };
   teams[uid] = newTeam;

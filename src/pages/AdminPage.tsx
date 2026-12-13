@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   BrainCircuit,
+  CreditCard,
   KeyRound,
   LayoutDashboard,
   Lock,
@@ -19,6 +20,7 @@ import {
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { AdminRound1Tab } from '../components/admin/AdminRound1Tab';
 import { AdminRound2Tab } from '../components/admin/AdminRound2Tab';
+import { AdminRound3Tab } from '../components/admin/AdminRound3Tab';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
 import {
   ensureAdminPasscodeSession,
@@ -48,6 +50,11 @@ import {
   subscribeAllQuizAttempts,
   subscribeQuizQuestions,
 } from '../services/quizService';
+import {
+  DEFAULT_ROUND3_CONFIG,
+  subscribeRound3Assignments,
+  subscribeRound3Config,
+} from '../services/round3Service';
 import { endHeistEvent, resetHeistEvent, startHeistEvent } from '../services/teamService';
 import { isSupabaseConfigured } from '../services/supabase';
 import {
@@ -57,6 +64,8 @@ import {
   type QuizAttempt,
   type QuizCategory,
   type QuizQuestion,
+  type Round3Assignment,
+  type Round3Config,
   type RoundControlStatus,
   type RoundSetting,
   type RoundTimer,
@@ -66,7 +75,7 @@ import { soundEngine } from '../utils/sound';
 
 const ADMIN_SESSION_KEY = 'gta_vice_admin_authed';
 
-type AdminTab = 'dashboard' | 'round1' | 'round2' | 'settings';
+type AdminTab = 'dashboard' | 'round1' | 'round2' | 'round3' | 'settings';
 
 export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -99,6 +108,8 @@ export const AdminPage: React.FC = () => {
   const [round1CategoryStatus, setRound1CategoryStatus] = useState<
     Record<QuizCategory, RoundControlStatus>
   >(DEFAULT_ROUND1_CATEGORY_STATUS);
+  const [round3Config, setRound3Config] = useState<Round3Config>(DEFAULT_ROUND3_CONFIG);
+  const [round3Assignments, setRound3Assignments] = useState<Round3Assignment[]>([]);
   const [globalBusy, setGlobalBusy] = useState(false);
 
   const expectedPasscode = (import.meta.env.VITE_ADMIN_PASSCODE as string | undefined) || 'VICE2026';
@@ -120,6 +131,8 @@ export const AdminPage: React.FC = () => {
       unsubs.push(subscribeRound1CategoryStatuses(setRound1CategoryStatus));
       unsubs.push(subscribeQuizQuestions(setQuestions));
       unsubs.push(subscribeAllQuizAttempts(setAttempts));
+      unsubs.push(subscribeRound3Config(setRound3Config));
+      unsubs.push(subscribeRound3Assignments(setRound3Assignments));
     })();
 
     return () => {
@@ -324,6 +337,7 @@ export const AdminPage: React.FC = () => {
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'round1', label: 'Round 1', icon: <BrainCircuit className="w-4 h-4" /> },
     { id: 'round2', label: 'Round 2', icon: <MapPin className="w-4 h-4" /> },
+    { id: 'round3', label: 'Round 3', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
   ];
 
@@ -584,7 +598,19 @@ export const AdminPage: React.FC = () => {
           />
         )}
 
-        {/* TAB 4: SETTINGS */}
+        {/* TAB 4: ROUND 3 CHALLENGE DRAW */}
+        {activeTab === 'round3' && (
+          <AdminRound3Tab
+            teams={teams}
+            setTeams={setTeams}
+            round3Config={round3Config}
+            setRound3Config={setRound3Config}
+            assignments={round3Assignments}
+            onError={setActionError}
+          />
+        )}
+
+        {/* TAB 5: SETTINGS */}
         {activeTab === 'settings' && (
           <AdminSettingsTab
             roundSettings={roundSettings}
