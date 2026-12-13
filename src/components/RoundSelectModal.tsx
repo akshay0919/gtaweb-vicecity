@@ -170,11 +170,6 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
 
             {!selectedCategory ? (
               <div className="space-y-5">
-                <p className="text-sm text-white/80">
-                  Select your year category for Round 1. Your choice is saved immediately in
-                  Supabase and <strong>cannot be changed</strong> after starting.
-                </p>
-
                 {categoryError && (
                   <div className="px-4 py-2.5 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs">
                     {categoryError}
@@ -204,9 +199,6 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
                       <h3 className="font-display text-4xl text-white tracking-wider">
                         First Year
                       </h3>
-                      <p className="text-xs text-white/75 mt-1">
-                        Foundational coding, logic, binary, web, and AI fundamentals question bank.
-                      </p>
                     </div>
                   </button>
 
@@ -232,9 +224,6 @@ export const RoundSelectModal: React.FC<RoundSelectModalProps> = ({ open }) => {
                       <h3 className="font-display text-4xl text-white tracking-wider">
                         Second Year
                       </h3>
-                      <p className="text-xs text-white/75 mt-1">
-                        DSA, OS, DBMS, Networking, OOP, System Design, and Applied AI engineering.
-                      </p>
                     </div>
                   </button>
                 </div>

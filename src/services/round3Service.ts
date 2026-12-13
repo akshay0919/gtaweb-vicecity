@@ -34,6 +34,7 @@ export const DEFAULT_ROUND3_CONFIG: Round3Config = {
   status: 'locked',
   cardCount: 16,
   shuffleSeed: 202601,
+  startedAt: null,
   updatedAt: Date.now(),
 };
 
@@ -41,10 +42,15 @@ function mapConfigRow(row: RoundSettingRow): Round3Config {
   const s = row.description as Round3Status;
   const status: Round3Status =
     s === 'locked' || s === 'unlocked' || s === 'active' ? s : 'locked';
+  const parsedStarted = Number(row.title);
   return {
     status,
     cardCount: Math.max(1, Math.min(ROUND3_PROBLEMS.length, Number(row.total_questions) || 16)),
     shuffleSeed: Number(row.duration_minutes) || 202601,
+    startedAt:
+      status === 'active' && !Number.isNaN(parsedStarted) && parsedStarted > 1000000000000
+        ? parsedStarted
+        : null,
     updatedAt: Number(row.updated_at ?? Date.now()),
   };
 }
@@ -173,7 +179,10 @@ export async function saveRound3Config(next: Round3Config): Promise<Round3Config
   if (isSupabaseConfigured && supabase) {
     const row: RoundSettingRow = {
       id: ROUND3_CONFIG_ID,
-      title: 'Round 3 – Final Challenge',
+      title:
+        stamped.status === 'active' && stamped.startedAt
+          ? String(stamped.startedAt)
+          : 'Round 3 – Final Challenge',
       description: stamped.status,
       duration_minutes: stamped.shuffleSeed,
       total_questions: stamped.cardCount,
@@ -197,10 +206,13 @@ export async function setRound3Status(
     status === 'active' && !hasExistingAssignments
       ? Math.floor(100000 + Math.random() * 900000)
       : current.shuffleSeed;
+  const startedAt =
+    status === 'active' ? (current.startedAt ?? Date.now()) : null;
   return saveRound3Config({
     ...current,
     status,
     shuffleSeed: nextSeed,
+    startedAt,
   });
 }
 

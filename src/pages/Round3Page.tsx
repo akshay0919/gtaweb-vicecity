@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -17,7 +17,7 @@ import { ViceBackdrop } from '../components/ViceBackdrop';
 import { useGame } from '../context/GameContext';
 import { getRound3ProblemByNumber } from '../data/round3Problems';
 import { claimRound3Card, subscribeRound3Assignments } from '../services/round3Service';
-import type { Round3Assignment } from '../types/game';
+import type { Round3Assignment, Round3Status } from '../types/game';
 import { soundEngine } from '../utils/sound';
 
 function padCardNum(n: number): string {
@@ -30,7 +30,11 @@ export const Round3Page: React.FC = () => {
 
   const [assignments, setAssignments] = useState<Round3Assignment[]>([]);
   const [claimingCard, setClaimingCard] = useState<number | null>(null);
+  const [launchCountdown, setLaunchCountdown] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const prevStatusRef = useRef<Round3Status | null>(null);
+  const launchEndAtRef = useRef<number | null>(null);
+  const lastBeepSecRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!loading && !team) {
@@ -49,6 +53,70 @@ export const Round3Page: React.FC = () => {
     if (!team) return null;
     return assignments.find((a) => a.teamId === team.id) ?? null;
   }, [assignments, team]);
+
+  // Trigger 10 -> 0 launch countdown when Admin starts Round 3
+  useEffect(() => {
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = round3Config.status;
+
+    if (!team?.round3Qualified || myAssignment) {
+      launchEndAtRef.current = null;
+      setLaunchCountdown(0);
+      return;
+    }
+
+    if (round3Config.status !== 'active') {
+      launchEndAtRef.current = null;
+      setLaunchCountdown(0);
+      return;
+    }
+
+    // Live transition from waiting -> active while participant is watching
+    if (prevStatus !== null && prevStatus !== 'active') {
+      launchEndAtRef.current = Date.now() + 10000;
+      lastBeepSecRef.current = 10;
+      setLaunchCountdown(10);
+      soundEngine.playClick();
+      return;
+    }
+
+    // Entered / refreshed right after Admin started Round 3
+    if (prevStatus === null && round3Config.startedAt) {
+      const elapsedMs = Math.max(0, Date.now() - round3Config.startedAt);
+      if (elapsedMs < 10000) {
+        const remainingMs = 10000 - elapsedMs;
+        launchEndAtRef.current = Date.now() + remainingMs;
+        const sec = Math.min(10, Math.max(1, Math.ceil(remainingMs / 1000)));
+        lastBeepSecRef.current = sec;
+        setLaunchCountdown(sec);
+      } else {
+        launchEndAtRef.current = null;
+        setLaunchCountdown(0);
+      }
+    }
+  }, [round3Config.status, round3Config.startedAt, team?.round3Qualified, myAssignment]);
+
+  useEffect(() => {
+    if (launchCountdown <= 0 || !launchEndAtRef.current) return;
+
+    const tick = () => {
+      if (!launchEndAtRef.current) return;
+      const remMs = launchEndAtRef.current - Date.now();
+      const remSec = Math.max(0, Math.ceil(remMs / 1000));
+      setLaunchCountdown(remSec);
+      if (remSec > 0 && lastBeepSecRef.current !== remSec) {
+        lastBeepSecRef.current = remSec;
+        soundEngine.playHover();
+      } else if (remSec === 0) {
+        launchEndAtRef.current = null;
+        soundEngine.playMissionStart();
+      }
+    };
+
+    const id = window.setInterval(tick, 100);
+    tick();
+    return () => window.clearInterval(id);
+  }, [launchCountdown]);
 
   const claimedByCardMap = useMemo(() => {
     const map = new Map<number, Round3Assignment>();
@@ -245,8 +313,40 @@ export const Round3Page: React.FC = () => {
           </motion.div>
         )}
 
-        {/* 4. Active Selection & Revealed Problem Statement */}
-        {team.round3Qualified && (round3Config.status === 'active' || myAssignment) && (
+        {/* 3b. Pre-Selection Launch Countdown (10 -> 0 after Admin clicks Start Round 3) */}
+        {team.round3Qualified &&
+          round3Config.status === 'active' &&
+          !myAssignment &&
+          launchCountdown > 0 && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="max-w-xl mx-auto mt-8 glass-panel-pink rounded-3xl p-8 sm:p-12 text-center space-y-5 border border-[#ff2a85]/60 shadow-[0_0_50px_rgba(255,42,133,0.3)]"
+            >
+              <p className="text-xs font-mono-tech uppercase tracking-[0.3em] text-[#00f5d4]">
+                Round 3 Launching • Get Ready
+              </p>
+              <motion.div
+                key={launchCountdown}
+                initial={{ scale: 1.3, opacity: 0.5 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.25 }}
+                className="font-mono-tech text-8xl sm:text-9xl font-black vice-gradient-text leading-none tabular-nums"
+              >
+                {launchCountdown}
+              </motion.div>
+              <h2 className="font-display text-3xl sm:text-4xl text-white tracking-wider">
+                Cards Unlock at 0
+              </h2>
+              <p className="text-sm text-white/75">
+                Get ready to choose ONE numbered card for <strong>{team.name}</strong>.
+              </p>
+            </motion.div>
+          )}
+
+        {/* 4. Active Selection & Revealed Problem Statement (only after 10 -> 0 finishes) */}
+        {team.round3Qualified &&
+          ((round3Config.status === 'active' && launchCountdown === 0) || Boolean(myAssignment)) && (
           <div className="space-y-6">
             {/* Revealed Problem Dossier once a card has been selected */}
             {myAssignment && assignedProblem && (

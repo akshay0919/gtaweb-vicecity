@@ -108,6 +108,7 @@ export interface Round3Config {
   status: Round3Status;
   cardCount: number;
   shuffleSeed: number;
+  startedAt: number | null;
   updatedAt: number;
 }
 
