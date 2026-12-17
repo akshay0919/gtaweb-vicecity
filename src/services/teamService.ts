@@ -168,6 +168,10 @@ export async function joinHeistTeam(teamName: string): Promise<TeamDocument> {
       return mapTeamRow(updated);
     }
 
+    if (!existing) {
+      clearMissionDrafts();
+    }
+
     const createdAt = Date.now();
     const emptyMissions = createEmptyMissions();
     const insertRow: TeamRow = {
@@ -200,6 +204,7 @@ export async function joinHeistTeam(teamName: string): Promise<TeamDocument> {
     return teams[existingId];
   }
 
+  clearMissionDrafts();
   const uid = `team_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const newTeam: TeamDocument = {
     id: uid,
@@ -279,6 +284,9 @@ export function subscribeTeam(
         .eq('id', teamId)
         .maybeSingle<TeamRow>();
       if (active) {
+        if (!data) {
+          clearMissionDrafts();
+        }
         callback(data ? mapTeamRow(data) : null);
       }
     };
@@ -415,12 +423,25 @@ export async function submitFinalHeist(team: TeamDocument): Promise<TeamDocument
 
 export async function leaveTeamSession(): Promise<void> {
   localStorage.removeItem(LOCAL_ACTIVE_TEAM_KEY);
+  clearMissionDrafts();
   if (isSupabaseConfigured && supabase) {
     await supabase.auth.signOut();
   }
 }
 
 // Autosave mission draft locally so teams never lose typed work on accidental tab refresh
+export function clearMissionDrafts(): void {
+  try {
+    Object.keys(localStorage).forEach((k) => {
+      if (k.startsWith(LOCAL_DRAFT_PREFIX)) {
+        localStorage.removeItem(k);
+      }
+    });
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function saveMissionDraft(teamId: string, missionId: MissionId, draft: unknown): void {
   try {
     localStorage.setItem(`${LOCAL_DRAFT_PREFIX}${teamId}_${missionId}`, JSON.stringify(draft));
@@ -661,6 +682,10 @@ export async function resetHeistEvent(): Promise<EventConfig> {
 }
 
 export async function deleteTeam(teamId: string): Promise<void> {
+  if (localStorage.getItem(LOCAL_ACTIVE_TEAM_KEY) === teamId) {
+    localStorage.removeItem(LOCAL_ACTIVE_TEAM_KEY);
+    clearMissionDrafts();
+  }
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase.from('teams').delete().eq('id', teamId);
     if (error) throw new Error(error.message);
@@ -669,9 +694,6 @@ export async function deleteTeam(teamId: string): Promise<void> {
   const teams = readLocalTeams();
   if (teams[teamId]) {
     delete teams[teamId];
-    if (localStorage.getItem(LOCAL_ACTIVE_TEAM_KEY) === teamId) {
-      localStorage.removeItem(LOCAL_ACTIVE_TEAM_KEY);
-    }
     if (Object.keys(teams).length === 0) {
       localStorage.setItem(LOCAL_CLEARED_KEY, 'true');
     }
@@ -680,6 +702,7 @@ export async function deleteTeam(teamId: string): Promise<void> {
 }
 
 export async function clearAllTeams(): Promise<void> {
+  clearMissionDrafts();
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase
       .from('teams')
@@ -690,11 +713,6 @@ export async function clearAllTeams(): Promise<void> {
   }
   localStorage.setItem(LOCAL_CLEARED_KEY, 'true');
   localStorage.removeItem(LOCAL_ACTIVE_TEAM_KEY);
-  Object.keys(localStorage).forEach((k) => {
-    if (k.startsWith(LOCAL_DRAFT_PREFIX)) {
-      localStorage.removeItem(k);
-    }
-  });
   writeLocalTeams({});
 }
 

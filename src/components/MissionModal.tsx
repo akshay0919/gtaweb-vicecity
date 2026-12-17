@@ -270,7 +270,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission4' && (
                 <Mission4HackerCafe
-                  teamId={team.id}
+                  teamId={`${team.id}_${team.createdAt}`}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
@@ -285,7 +285,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission6' && (
                 <Mission6EscapeGarage
-                  teamId={team.id}
+                  teamId={`${team.id}_${team.createdAt}`}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
@@ -293,7 +293,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission7' && (
                 <Mission7RadioTower
-                  teamId={team.id}
+                  teamId={`${team.id}_${team.createdAt}`}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
@@ -301,7 +301,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission8' && (
                 <Mission8LogicLab
-                  teamId={team.id}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}

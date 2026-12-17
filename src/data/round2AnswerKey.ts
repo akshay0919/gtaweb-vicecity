@@ -398,31 +398,8 @@ export function validateMission7Solution(passcode: string): ValidationResult {
 }
 
 // ---------------------------------------------------------------------------
-// Mission 08 — The Final Protocol (Hint unlocked by solving hint challenge)
+// Mission 08 — The Final Protocol
 // ---------------------------------------------------------------------------
-export const MISSION8_OPTIONAL_HINT = 'Update the value of code after every iteration.';
-
-export const MISSION8_HINT_CHALLENGE = {
-  title: 'Hint Unlock Challenge',
-  code: `val = 1\nfor k in range(1, 4):\n    val = val + k * 2\nprint(val)`,
-  expectedOutput: '13',
-} as const;
-
-export function validateMission8HintChallenge(response: string): {
-  valid: boolean;
-  hintText?: string;
-  message: string;
-} {
-  const normalized = response.trim();
-  if (!normalized) {
-    return { valid: false, message: 'Enter the predicted output to unlock the hint.' };
-  }
-  if (normalized !== MISSION8_HINT_CHALLENGE.expectedOutput) {
-    return { valid: false, message: 'Incorrect output prediction. Try again.' };
-  }
-  return { valid: true, hintText: MISSION8_OPTIONAL_HINT, message: 'Hint unlocked!' };
-}
-
 export function validateMission8Solution(output: string): ValidationResult {
   const cleaned = output.trim();
   if (!cleaned) {

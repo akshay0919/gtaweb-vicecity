@@ -1,58 +1,23 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, GitBranch, HelpCircle, Lock, Terminal, Unlock } from 'lucide-react';
-import {
-  MISSION8_HINT_CHALLENGE,
-  MISSION8_OPTIONAL_HINT,
-  validateMission8HintChallenge,
-  validateMission8Solution,
-} from '../../data/round2AnswerKey';
-import { loadMissionDraft, saveMissionDraft } from '../../services/teamService';
+import React, { useState } from 'react';
+import { AlertCircle, GitBranch, Terminal } from 'lucide-react';
+import { validateMission8Solution } from '../../data/round2AnswerKey';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
-  teamId: string;
   initialAnswer?: unknown;
   alreadyCompleted: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
-interface Mission8Draft {
-  hintUnlocked: boolean;
-}
-
 export const Mission8LogicLab: React.FC<MissionProps> = ({
-  teamId,
   initialAnswer,
   alreadyCompleted,
   onComplete,
 }) => {
-  const saved = (initialAnswer as { output?: string; hintUsed?: boolean } | null) ?? {};
-  const draft = loadMissionDraft<Mission8Draft>(teamId, 'mission8');
-
+  const saved = (initialAnswer as { output?: string } | null) ?? {};
   const [output, setOutput] = useState<string>(saved.output ?? '');
-  const [hintUnlocked, setHintUnlocked] = useState<boolean>(
-    Boolean(saved.hintUsed || draft?.hintUnlocked)
-  );
-  const [hintInput, setHintInput] = useState('');
-  const [hintError, setHintError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    saveMissionDraft(teamId, 'mission8', { hintUnlocked });
-  }, [teamId, hintUnlocked]);
-
-  const handleUnlockHint = () => {
-    const res = validateMission8HintChallenge(hintInput);
-    if (!res.valid) {
-      soundEngine.playError();
-      setHintError(res.message);
-      return;
-    }
-    soundEngine.playClick();
-    setHintError(null);
-    setHintUnlocked(true);
-  };
 
   const handleSubmit = async () => {
     if (submitting) return;
@@ -66,7 +31,7 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete({ output: output.trim(), hintUsed: hintUnlocked }, 100, true);
+      await onComplete({ output: output.trim() }, 100, true);
     } catch (err) {
       soundEngine.playError();
       setError(err instanceof Error ? err.message : 'Failed to save submission.');
@@ -189,13 +154,18 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
         </svg>
       </div>
 
-      {/* Right: Output Input & Hint Unlock Problem */}
-      <div className="lg:col-span-5 space-y-4">
+      {/* Right: Output Input */}
+      <div className="lg:col-span-5">
         <div className="rounded-2xl bg-black/50 border border-[#9d4edd]/40 p-5 space-y-4">
-          <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#c77dff]">
-            <Terminal className="w-4 h-4" />
-            Final Protocol Output
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#c77dff]">
+              <Terminal className="w-4 h-4" />
+              Final Protocol Output
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-mono-tech text-white/65">
+              No Hints Available
+            </span>
+          </div>
 
           <p className="text-xs text-white/75 leading-relaxed">
             Carefully trace the flowchart and predict the final output. Submit{' '}
@@ -240,69 +210,6 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
                 ? 'RE-SUBMIT OUTPUT'
                 : 'EXECUTE FINAL PROTOCOL'}
           </button>
-        </div>
-
-        {/* Hint Unlock Challenge (No hint shown initially) */}
-        <div
-          className={`rounded-2xl p-4 border space-y-3 ${
-            hintUnlocked
-              ? 'bg-emerald-950/20 border-emerald-400/45'
-              : 'bg-black/45 border-white/15'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-mono-tech uppercase tracking-wider text-[#ffd166]">
-              <HelpCircle className="w-3.5 h-3.5" />
-              {MISSION8_HINT_CHALLENGE.title}
-            </span>
-            {hintUnlocked ? (
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech text-emerald-300">
-                <Unlock className="w-3 h-3" /> Unlocked
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech text-white/50">
-                <Lock className="w-3 h-3" /> Locked
-              </span>
-            )}
-          </div>
-
-          {hintUnlocked ? (
-            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-100 leading-relaxed">
-              <strong className="text-emerald-300 uppercase font-mono-tech block mb-0.5">
-                Unlocked Hint:
-              </strong>
-              {MISSION8_OPTIONAL_HINT}
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <p className="text-[11px] text-white/65">
-                Solve this mini-problem manually to unlock the hint:
-              </p>
-              <pre className="p-3 rounded-xl bg-[#070312] border border-white/10 font-mono-tech text-xs text-purple-200 overflow-x-auto leading-relaxed">
-                <code>{MISSION8_HINT_CHALLENGE.code}</code>
-              </pre>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={hintInput}
-                  onChange={(e) => {
-                    setHintError(null);
-                    setHintInput(e.target.value);
-                  }}
-                  placeholder="Predicted output..."
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-xs focus:outline-none focus:border-[#9d4edd]"
-                />
-                <button
-                  type="button"
-                  onClick={handleUnlockHint}
-                  className="px-3.5 py-2 rounded-xl bg-[#9d4edd]/25 hover:bg-[#9d4edd]/35 border border-[#c77dff]/45 text-xs font-mono-tech font-bold text-[#e0b3ff] cursor-pointer"
-                >
-                  Unlock Hint
-                </button>
-              </div>
-              {hintError && <p className="text-xs text-rose-300">{hintError}</p>}
-            </div>
-          )}
         </div>
       </div>
     </div>
