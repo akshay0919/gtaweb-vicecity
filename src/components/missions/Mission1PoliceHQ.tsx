@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { AlertCircle, Lock, RotateCcw, Terminal } from 'lucide-react';
+import { AlertCircle, RotateCcw, Terminal } from 'lucide-react';
 import { validateMission1Solution } from '../../data/round2AnswerKey';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
   initialAnswer?: unknown;
-  isLocked: boolean;
+  alreadyCompleted: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
@@ -16,7 +16,7 @@ print(totall)`;
 
 export const Mission1PoliceHQ: React.FC<MissionProps> = ({
   initialAnswer,
-  isLocked,
+  alreadyCompleted,
   onComplete,
 }) => {
   const saved = (initialAnswer as { code?: string } | null) ?? {};
@@ -25,22 +25,18 @@ export const Mission1PoliceHQ: React.FC<MissionProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (isLocked || submitting) return;
-    if (!code.trim() || code.trim() === CORRUPTED_CODE.trim()) {
+    if (submitting) return;
+    const check = validateMission1Solution(code);
+    if (!check.valid) {
       soundEngine.playError();
-      setError('Fix the Python errors in the editor before locking your answer.');
+      setError(check.message);
       return;
     }
 
-    const check = validateMission1Solution(code);
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete(
-        { code: code.trim(), validationNote: check.message },
-        check.valid ? 100 : 0,
-        check.valid
-      );
+      await onComplete({ code: code.trim(), output: '15' }, 100, true);
     } catch (err) {
       soundEngine.playError();
       setError(err instanceof Error ? err.message : 'Failed to save submission.');
@@ -72,8 +68,8 @@ export const Mission1PoliceHQ: React.FC<MissionProps> = ({
               Task
             </strong>
             Submit the corrected Python 3 code so that it computes the sum and prints{' '}
-            <code className="text-[#ffd166] font-mono-tech">15</code>. Single submission only —
-            your answer locks once submitted.
+            <code className="text-[#ffd166] font-mono-tech">15</code>. Solve manually without
+            external execution tools.
           </div>
         </div>
 
@@ -82,35 +78,31 @@ export const Mission1PoliceHQ: React.FC<MissionProps> = ({
           <div className="flex items-center justify-between text-xs font-mono-tech text-white/70">
             <span className="flex items-center gap-2 text-[#00f5d4]">
               <Terminal className="w-4 h-4" />
-              glitch_fix.py {isLocked ? '(LOCKED)' : ''}
+              glitch_fix.py
             </span>
-            {!isLocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setError(null);
-                  setCode(CORRUPTED_CODE);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Code</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setError(null);
+                setCode(CORRUPTED_CODE);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Code</span>
+            </button>
           </div>
 
           <textarea
             value={code}
-            readOnly={isLocked}
-            disabled={isLocked}
             onChange={(e) => {
               setError(null);
               setCode(e.target.value);
             }}
             rows={8}
             spellCheck={false}
-            className="w-full p-4 rounded-xl bg-black/75 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#00f5d4] leading-relaxed disabled:opacity-80"
+            className="w-full p-4 rounded-xl bg-black/75 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#00f5d4] leading-relaxed"
           />
         </div>
       </div>
@@ -123,21 +115,18 @@ export const Mission1PoliceHQ: React.FC<MissionProps> = ({
       )}
 
       <div className="flex justify-end">
-        {isLocked ? (
-          <div className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70">
-            <Lock className="w-4 h-4" />
-            <span>Answer Locked — No Resubmission Allowed</span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={submitting}
-            className="vice-btn-cyan px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60"
-          >
-            {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK ANSWER'}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={submitting}
+          className="vice-btn-cyan px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60"
+        >
+          {submitting
+            ? 'VERIFYING...'
+            : alreadyCompleted
+              ? 'RE-SUBMIT FIX'
+              : 'RESTORE SYSTEM'}
+        </button>
       </div>
     </div>
   );

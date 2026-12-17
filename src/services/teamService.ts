@@ -3,6 +3,7 @@ import {
   createEmptyMissions,
   HEIST_DURATION_MS,
   isMissionLocked,
+  isMissionSingleAttempt,
   PROGRESS_PER_MISSION,
   TOTAL_MISSIONS,
   type EventConfig,
@@ -323,8 +324,9 @@ export async function completeMission(
   score = 100,
   isCorrect = true
 ): Promise<TeamDocument> {
-  if (isMissionLocked(team.missions?.[missionId])) {
-    throw new Error('This mission answer is already locked and cannot be resubmitted.');
+  const singleAttempt = isMissionSingleAttempt(missionId);
+  if (singleAttempt && isMissionLocked(team.missions?.[missionId], missionId)) {
+    throw new Error('Mission 2 is locked after one submission and cannot be resubmitted.');
   }
 
   let baseMissions = team.missions;
@@ -335,8 +337,8 @@ export async function completeMission(
       .eq('id', team.id)
       .maybeSingle<{ missions: TeamDocument['missions'] }>();
     if (latestRow?.missions) {
-      if (isMissionLocked(latestRow.missions[missionId])) {
-        throw new Error('This mission answer is already locked in Supabase and cannot be resubmitted.');
+      if (singleAttempt && isMissionLocked(latestRow.missions[missionId], missionId)) {
+        throw new Error('Mission 2 is already locked in Supabase and cannot be resubmitted.');
       }
       baseMissions = latestRow.missions;
     }
@@ -346,7 +348,7 @@ export async function completeMission(
     ...baseMissions,
     [missionId]: {
       completed: isCorrect,
-      locked: true,
+      locked: singleAttempt,
       isCorrect,
       score: isCorrect ? score : 0,
       submittedAt: Date.now(),

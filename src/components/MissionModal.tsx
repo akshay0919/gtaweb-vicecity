@@ -51,8 +51,8 @@ export const MissionModal: React.FC<MissionModalProps> = ({
 
   const missionId = building.id as MissionId;
   const missionState = team.missions[missionId];
-  const locked = isMissionLocked(missionState);
-  const isCorrect = Boolean(missionState?.completed);
+  const locked = isMissionLocked(missionState, missionId);
+  const alreadyCompleted = Boolean(missionState?.completed);
 
   const handleComplete = async (answer: unknown, score = 100, correct = true) => {
     await onMissionComplete(missionId, answer, score, correct);
@@ -93,20 +93,28 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-mono-tech uppercase">
                   +{PROGRESS_PER_MISSION}%
                 </span>
+
                 {locked && (
                   <span
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-xs font-semibold ${
-                      isCorrect
+                      alreadyCompleted
                         ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
                         : 'bg-rose-500/20 border-rose-400/50 text-rose-300'
                     }`}
                   >
-                    {isCorrect ? (
+                    {alreadyCompleted ? (
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     ) : (
                       <XCircle className="w-3.5 h-3.5" />
                     )}
-                    {isCorrect ? 'Correct • Locked' : 'Wrong • Locked'}
+                    {alreadyCompleted ? 'Correct • Locked' : 'Wrong • Locked'}
+                  </span>
+                )}
+
+                {!locked && alreadyCompleted && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Completed
                   </span>
                 )}
               </div>
@@ -135,7 +143,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
             </div>
           </div>
 
-          {/* Outcome Screen Immediately After Lock OR Mission Content */}
+          {/* Outcome Screen OR Mission Content */}
           {submittedOutcome ? (
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }}
@@ -148,7 +156,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                     <Sparkles className="w-10 h-10 text-emerald-300" />
                   </div>
                   <p className="text-xs font-mono-tech uppercase tracking-[0.28em] text-[#00f5d4] mb-2">
-                    {building.missionTitle} — Correct &amp; Locked
+                    {building.missionTitle} Cleared
                   </p>
                   <h3 className="font-display text-5xl sm:text-6xl tracking-wider vice-gradient-text">
                     MISSION COMPLETE
@@ -172,8 +180,8 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                     WRONG ANSWER
                   </h3>
                   <p className="mt-3 text-sm text-white/80 max-w-md">
-                    Your submitted answer has been saved and locked in Supabase (+0% Vault Progress).
-                    Resubmission is disabled.
+                    Your selected option has been saved and locked (+0% Vault Progress). Mission 2
+                    allows only one submission.
                   </p>
                 </>
               )}
@@ -184,17 +192,19 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               </p>
 
               <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setSubmittedOutcome(null);
-                  }}
-                  className="px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-sm font-semibold text-white flex items-center gap-2 cursor-pointer"
-                >
-                  <Lock className="w-4 h-4 text-[#00f5d4]" />
-                  <span>VIEW LOCKED ANSWER</span>
-                </button>
+                {locked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSubmittedOutcome(null);
+                    }}
+                    className="px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-sm font-semibold text-white flex items-center gap-2 cursor-pointer"
+                  >
+                    <Lock className="w-4 h-4 text-[#00f5d4]" />
+                    <span>VIEW LOCKED ANSWER</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -213,26 +223,26 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               {locked && (
                 <div
                   className={`rounded-2xl px-4 py-3.5 border flex flex-wrap items-center justify-between gap-3 ${
-                    isCorrect
+                    alreadyCompleted
                       ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
                       : 'bg-rose-500/15 border-rose-400/50 text-rose-100'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 text-sm font-semibold">
-                    {isCorrect ? (
+                    {alreadyCompleted ? (
                       <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
                     ) : (
                       <XCircle className="w-5 h-5 text-rose-300 shrink-0" />
                     )}
                     <span>
-                      {isCorrect
-                        ? `Correct Answer! +${PROGRESS_PER_MISSION}% awarded — permanently locked.`
-                        : 'Wrong Answer (+0%). Your submitted answer is locked and cannot be resubmitted.'}
+                      {alreadyCompleted
+                        ? `Correct Answer! +${PROGRESS_PER_MISSION}% awarded — locked.`
+                        : 'Wrong Answer (+0%). Your Mission 2 selection is locked.'}
                     </span>
                   </div>
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 border border-white/15 text-[11px] font-mono-tech uppercase">
                     <Lock className="w-3 h-3" />
-                    Locked in Supabase
+                    Locked
                   </span>
                 </div>
               )}
@@ -240,7 +250,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               {missionId === 'mission1' && (
                 <Mission1PoliceHQ
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}
@@ -254,7 +264,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               {missionId === 'mission3' && (
                 <Mission3DetectiveOffice
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}
@@ -262,14 +272,14 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 <Mission4HackerCafe
                   teamId={team.id}
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}
               {missionId === 'mission5' && (
                 <Mission5AIStudio
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}
@@ -277,21 +287,23 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 <Mission6EscapeGarage
                   teamId={team.id}
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}
               {missionId === 'mission7' && (
                 <Mission7RadioTower
+                  teamId={team.id}
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}
               {missionId === 'mission8' && (
                 <Mission8LogicLab
+                  teamId={team.id}
                   initialAnswer={missionState?.answer}
-                  isLocked={locked}
+                  alreadyCompleted={alreadyCompleted}
                   onComplete={handleComplete}
                 />
               )}

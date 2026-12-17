@@ -17,12 +17,25 @@ export interface MissionProgressEntry {
   answer: unknown;
 }
 
-export function isMissionLocked(entry?: MissionProgressEntry | null): boolean {
+export function isMissionSingleAttempt(missionId: MissionId): boolean {
+  return missionId === 'mission2';
+}
+
+export function isMissionLocked(
+  entry?: MissionProgressEntry | null,
+  missionId?: MissionId
+): boolean {
+  if (missionId && !isMissionSingleAttempt(missionId)) {
+    return false;
+  }
   return Boolean(entry && (entry.locked || entry.completed || entry.submittedAt !== null));
 }
 
-export function isMissionWrongLocked(entry?: MissionProgressEntry | null): boolean {
-  return Boolean(isMissionLocked(entry) && !entry?.completed);
+export function isMissionWrongLocked(
+  entry?: MissionProgressEntry | null,
+  missionId?: MissionId
+): boolean {
+  return Boolean(isMissionLocked(entry, missionId) && !entry?.completed);
 }
 
 export type MissionsMap = Record<MissionId, MissionProgressEntry>;

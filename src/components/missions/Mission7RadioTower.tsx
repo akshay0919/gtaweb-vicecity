@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
-import { AlertCircle, HelpCircle, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, HelpCircle, KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import {
+  MISSION7_HINT_CHALLENGE,
   MISSION7_OPTIONAL_HINT,
+  validateMission7HintChallenge,
   validateMission7Solution,
 } from '../../data/round2AnswerKey';
+import { loadMissionDraft, saveMissionDraft } from '../../services/teamService';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
+  teamId: string;
   initialAnswer?: unknown;
-  isLocked: boolean;
+  alreadyCompleted: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
@@ -102,34 +106,57 @@ const EvidenceIconSvg: React.FC<{ type: EvidenceIconType; sizeClass?: string }> 
   }
 };
 
+interface Mission7Draft {
+  hintUnlocked: boolean;
+}
+
 export const Mission7RadioTower: React.FC<MissionProps> = ({
+  teamId,
   initialAnswer,
-  isLocked,
+  alreadyCompleted,
   onComplete,
 }) => {
   const saved = (initialAnswer as { passcode?: string; hintUsed?: boolean } | null) ?? {};
+  const draft = loadMissionDraft<Mission7Draft>(teamId, 'mission7');
+
   const [passcode, setPasscode] = useState<string>(saved.passcode ?? '');
-  const [showHint, setShowHint] = useState<boolean>(Boolean(saved.hintUsed));
+  const [hintUnlocked, setHintUnlocked] = useState<boolean>(
+    Boolean(saved.hintUsed || draft?.hintUnlocked)
+  );
+  const [hintInput, setHintInput] = useState('');
+  const [hintError, setHintError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = async () => {
-    if (isLocked || submitting) return;
-    if (!/^\d{4}$/.test(passcode.trim())) {
+  useEffect(() => {
+    saveMissionDraft(teamId, 'mission7', { hintUnlocked });
+  }, [teamId, hintUnlocked]);
+
+  const handleUnlockHint = () => {
+    const res = validateMission7HintChallenge(hintInput);
+    if (!res.valid) {
       soundEngine.playError();
-      setError('Enter all 4 digits before locking your answer.');
+      setHintError(res.message);
+      return;
+    }
+    soundEngine.playClick();
+    setHintError(null);
+    setHintUnlocked(true);
+  };
+
+  const handleSubmit = async () => {
+    if (submitting) return;
+    const check = validateMission7Solution(passcode);
+    if (!check.valid) {
+      soundEngine.playError();
+      setError(check.message);
       return;
     }
 
-    const check = validateMission7Solution(passcode);
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete(
-        { passcode: passcode.trim(), hintUsed: showHint },
-        check.valid ? 100 : 0,
-        check.valid
-      );
+      await onComplete({ passcode: passcode.trim(), hintUsed: hintUnlocked }, 100, true);
     } catch (err) {
       soundEngine.playError();
       setError(err instanceof Error ? err.message : 'Failed to save submission.');
@@ -186,43 +213,19 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
         </div>
       </div>
 
-      {/* Right: Submission & Optional Hint */}
+      {/* Right: Submission & Hint Unlock Problem */}
       <div className="lg:col-span-5 space-y-4">
         <div className="rounded-2xl bg-black/50 border border-[#00f5d4]/30 p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#00f5d4]">
-              <ShieldCheck className="w-4 h-4" />
-              Evidence Decoder
-            </span>
-            {!isLocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setShowHint((h) => !h);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#00f5d4]/15 border border-[#00f5d4]/40 text-xs text-[#00f5d4] cursor-pointer"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                <span>{showHint ? 'Hide Hint' : 'Request Optional Hint'}</span>
-              </button>
-            )}
-          </div>
+          <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#00f5d4]">
+            <ShieldCheck className="w-4 h-4" />
+            Evidence Decoder
+          </span>
 
           <p className="text-xs text-white/75 leading-relaxed">
             Examine the intercepted evidence grid and decode the four-digit security passcode
-            using the displayed sequence. Single submission only — your answer locks once
-            submitted.
+            using the displayed sequence. The access code sequence is a guide, not additional
+            evidence. Submit the four digits only.
           </p>
-
-          {showHint && (
-            <div className="p-3.5 rounded-xl bg-[#00f5d4]/10 border border-[#00f5d4]/40 text-xs text-[#d6fff8]">
-              <strong className="uppercase font-mono-tech text-[#00f5d4] block mb-0.5">
-                Authorised Optional Hint:
-              </strong>
-              {MISSION7_OPTIONAL_HINT}
-            </div>
-          )}
 
           <div>
             <label className="block text-xs font-mono-tech uppercase tracking-wider text-white/65 mb-2">
@@ -233,7 +236,6 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
               <input
                 type="text"
                 inputMode="numeric"
-                disabled={isLocked}
                 maxLength={4}
                 value={passcode}
                 onChange={(e) => {
@@ -241,7 +243,7 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
                   setPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
                 }}
                 placeholder="_ _ _ _"
-                className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#00f5d4] disabled:opacity-80"
+                className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#00f5d4]"
               />
             </div>
           </div>
@@ -253,20 +255,80 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
             </div>
           )}
 
-          {isLocked ? (
-            <div className="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70 flex items-center justify-center gap-2">
-              <Lock className="w-4 h-4" />
-              <span>Answer Locked: {passcode || '—'}</span>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="w-full vice-btn-cyan py-3.5 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60"
+          >
+            {submitting
+              ? 'VERIFYING...'
+              : alreadyCompleted
+                ? 'RE-SUBMIT CODE'
+                : 'UNLOCK TRANSMISSION'}
+          </button>
+        </div>
+
+        {/* Hint Unlock Challenge (No hint shown initially) */}
+        <div
+          className={`rounded-2xl p-4 border space-y-3 ${
+            hintUnlocked
+              ? 'bg-emerald-950/20 border-emerald-400/45'
+              : 'bg-black/45 border-white/15'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-mono-tech uppercase tracking-wider text-[#ffd166]">
+              <HelpCircle className="w-3.5 h-3.5" />
+              {MISSION7_HINT_CHALLENGE.title}
+            </span>
+            {hintUnlocked ? (
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech text-emerald-300">
+                <Unlock className="w-3 h-3" /> Unlocked
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech text-white/50">
+                <Lock className="w-3 h-3" /> Locked
+              </span>
+            )}
+          </div>
+
+          {hintUnlocked ? (
+            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-100 leading-relaxed">
+              <strong className="text-emerald-300 uppercase font-mono-tech block mb-0.5">
+                Unlocked Hint:
+              </strong>
+              {MISSION7_OPTIONAL_HINT}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={submitting}
-              className="w-full vice-btn-cyan py-3.5 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60"
-            >
-              {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK CODE'}
-            </button>
+            <div className="space-y-2.5">
+              <p className="text-[11px] text-white/65">
+                Solve this mini-problem manually to unlock the hint:
+              </p>
+              <pre className="p-3 rounded-xl bg-[#070312] border border-white/10 font-mono-tech text-xs text-cyan-200 overflow-x-auto leading-relaxed">
+                <code>{MISSION7_HINT_CHALLENGE.code}</code>
+              </pre>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={hintInput}
+                  onChange={(e) => {
+                    setHintError(null);
+                    setHintInput(e.target.value);
+                  }}
+                  placeholder="Predicted output..."
+                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-xs focus:outline-none focus:border-[#00f5d4]"
+                />
+                <button
+                  type="button"
+                  onClick={handleUnlockHint}
+                  className="px-3.5 py-2 rounded-xl bg-[#00f5d4]/20 hover:bg-[#00f5d4]/30 border border-[#00f5d4]/45 text-xs font-mono-tech font-bold text-[#00f5d4] cursor-pointer"
+                >
+                  Unlock Hint
+                </button>
+              </div>
+              {hintError && <p className="text-xs text-rose-300">{hintError}</p>}
+            </div>
           )}
         </div>
       </div>

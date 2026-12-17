@@ -627,7 +627,7 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
               {BUILDINGS.filter((b) => b.id !== 'vault').map((b) => {
                 const mId = b.id as MissionId;
                 const entry = inspectedTeam.missions?.[mId];
-                const wrongLocked = isMissionWrongLocked(entry);
+                const wrongLocked = isMissionWrongLocked(entry, mId);
                 const keyStatus = verifyTeamMissionAgainstKey(mId, entry?.answer);
                 return (
                   <div

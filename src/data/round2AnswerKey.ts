@@ -19,7 +19,7 @@ export function validateMission1Solution(code: string): ValidationResult {
     if (!hasLoopOrSum) {
       return {
         valid: false,
-        message: 'Do not hardcode the result. Restore the loop calculation so it computes the sum.',
+        message: 'Incorrect solution. Restore the program logic rather than hardcoding the answer.',
       };
     }
 
@@ -27,17 +27,15 @@ export function validateMission1Solution(code: string): ValidationResult {
     if (joined !== '15') {
       return {
         valid: false,
-        message: joined
-          ? `Program printed "${joined}", expected "15".`
-          : 'Program produced no printed output. Make sure print(...) outputs the sum.',
+        message: 'Incorrect output. Fix the errors and try again.',
       };
     }
 
     return { valid: true, message: 'System restored! Output verified: 15.' };
-  } catch (err) {
+  } catch {
     return {
       valid: false,
-      message: err instanceof Error ? err.message : 'Python syntax or runtime error.',
+      message: 'Syntax or runtime error detected. Review your Python code and try again.',
     };
   }
 }
@@ -53,7 +51,7 @@ export function validateMission2Solution(selectedOption: string): ValidationResu
   if (norm !== 'C') {
     return {
       valid: false,
-      message: 'Predicted output does not match execution. Trace x and y carefully on each loop iteration.',
+      message: 'Incorrect option selected.',
     };
   }
   return { valid: true, message: 'Insider trace verified.' };
@@ -105,17 +103,16 @@ export function validateMission3Solution(
       if (actual !== expected) {
         return {
           valid: false,
-          message:
-            'Your expressions must work accurately for any general positive integer n (not just n = 10).',
+          message: 'Incorrect expressions. Verify your logic works for general valid n and try again.',
         };
       }
     }
 
     return { valid: true, message: 'Blueprint reconstructed and verified across general n cases.' };
-  } catch (err) {
+  } catch {
     return {
       valid: false,
-      message: err instanceof Error ? err.message : 'Invalid Python expression in one or more blanks.',
+      message: 'Invalid Python expression in one or more blanks. Check and try again.',
     };
   }
 }
@@ -194,7 +191,7 @@ export function validateMission4FinalWord(word: string): ValidationResult {
   if (cleaned !== 'CLOUD') {
     return {
       valid: false,
-      message: 'Incorrect access word. Map each recovered number (A = 1 ... Z = 26).',
+      message: 'Incorrect access word. Check your decoding and try again.',
     };
   }
   return { valid: true, message: 'Confidential transmission decoded.' };
@@ -211,7 +208,7 @@ export function validateMission5Solution(passcode: string): ValidationResult {
   if (cleaned !== '4653') {
     return {
       valid: false,
-      message: 'Vault lock rejected the passcode. Verify all four clues together.',
+      message: 'Incorrect passcode. Re-check the clues and try again.',
     };
   }
   return { valid: true, message: 'Vault passcode accepted!' };
@@ -346,8 +343,8 @@ export function evaluateMission6SpeedRun(
       message: passed
         ? `Passed all 3 example tests and all ${HIDDEN_CASES.length} hidden verification tests (O(N) verified).`
         : !allExamplesOk
-          ? 'Example tests failed. Check your logic and ensure you return an integer.'
-          : `Passed ${hiddenPassedCount}/${HIDDEN_CASES.length} hidden verification tests. Check edge cases (single element, streaks at start/end, all 1s).`,
+          ? 'Example tests failed. Check your logic and return value.'
+          : `Passed ${hiddenPassedCount}/${HIDDEN_CASES.length} hidden verification tests. Check edge cases and try again.`,
     };
   } catch (err) {
     return {
@@ -361,9 +358,30 @@ export function evaluateMission6SpeedRun(
 }
 
 // ---------------------------------------------------------------------------
-// Mission 07 — The Hidden Evidence
+// Mission 07 — The Hidden Evidence (Hint unlocked by solving hint challenge)
 // ---------------------------------------------------------------------------
 export const MISSION7_OPTIONAL_HINT = 'Quantity matters more than position.';
+
+export const MISSION7_HINT_CHALLENGE = {
+  title: 'Hint Unlock Challenge',
+  code: `items = ['A', 'B', 'A', 'C', 'A', 'B']\nprint(items.count('A') * 10 + items.count('B'))`,
+  expectedOutput: '32',
+} as const;
+
+export function validateMission7HintChallenge(response: string): {
+  valid: boolean;
+  hintText?: string;
+  message: string;
+} {
+  const normalized = response.trim();
+  if (!normalized) {
+    return { valid: false, message: 'Enter the predicted output to unlock the hint.' };
+  }
+  if (normalized !== MISSION7_HINT_CHALLENGE.expectedOutput) {
+    return { valid: false, message: 'Incorrect output prediction. Try again.' };
+  }
+  return { valid: true, hintText: MISSION7_OPTIONAL_HINT, message: 'Hint unlocked!' };
+}
 
 export function validateMission7Solution(passcode: string): ValidationResult {
   const cleaned = passcode.trim();
@@ -373,16 +391,37 @@ export function validateMission7Solution(passcode: string): ValidationResult {
   if (cleaned !== '5423') {
     return {
       valid: false,
-      message: 'Passcode rejected. Count the icons inside the 4×4 grid following the sequence below.',
+      message: 'Incorrect passcode. Try again.',
     };
   }
   return { valid: true, message: 'Evidence passcode verified!' };
 }
 
 // ---------------------------------------------------------------------------
-// Mission 08 — The Final Protocol
+// Mission 08 — The Final Protocol (Hint unlocked by solving hint challenge)
 // ---------------------------------------------------------------------------
 export const MISSION8_OPTIONAL_HINT = 'Update the value of code after every iteration.';
+
+export const MISSION8_HINT_CHALLENGE = {
+  title: 'Hint Unlock Challenge',
+  code: `val = 1\nfor k in range(1, 4):\n    val = val + k * 2\nprint(val)`,
+  expectedOutput: '13',
+} as const;
+
+export function validateMission8HintChallenge(response: string): {
+  valid: boolean;
+  hintText?: string;
+  message: string;
+} {
+  const normalized = response.trim();
+  if (!normalized) {
+    return { valid: false, message: 'Enter the predicted output to unlock the hint.' };
+  }
+  if (normalized !== MISSION8_HINT_CHALLENGE.expectedOutput) {
+    return { valid: false, message: 'Incorrect output prediction. Try again.' };
+  }
+  return { valid: true, hintText: MISSION8_OPTIONAL_HINT, message: 'Hint unlocked!' };
+}
 
 export function validateMission8Solution(output: string): ValidationResult {
   const cleaned = output.trim();
@@ -392,7 +431,7 @@ export function validateMission8Solution(output: string): ValidationResult {
   if (cleaned !== '20') {
     return {
       valid: false,
-      message: 'Output mismatch. Trace i and code step by step until i ≤ 4 becomes false.',
+      message: 'Incorrect output. Try again.',
     };
   }
   return { valid: true, message: 'Final Protocol output verified: 20.' };
