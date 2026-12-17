@@ -101,8 +101,8 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <p className="text-sm text-white/70 mt-3 mb-6">
-            Enter your official Team Name to establish an encrypted anonymous uplink and begin your
-            60-minute Vice City Heist.
+            Enter your official team name to begin your Grand Tech AI journey. Compete through
+            multiple rounds of challenges and advance toward the ultimate Vice City finale.
           </p>
 
           <form onSubmit={handleSubmit} className="space-y-5">
@@ -151,8 +151,7 @@ export const LoginPage: React.FC = () => {
             </motion.button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-between text-xs text-white/50">
-            <span>Anonymous Auth + Live Autosave</span>
+          <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-end text-xs text-white/50">
             <button
               type="button"
               onClick={() => navigate('/admin')}

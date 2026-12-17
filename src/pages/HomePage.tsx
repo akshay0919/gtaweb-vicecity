@@ -266,8 +266,10 @@ export const HomePage: React.FC = () => {
               transition={{ duration: 0.45, delay: 0.58 }}
               className="mt-4 max-w-lg text-sm sm:text-base text-white/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)] leading-relaxed"
             >
-              Infiltrate 8 Leonida districts in any order. Debug precincts, crack pirate radio
-              ciphers, expose AI hallucinations, and raid the Final Vault before the clock hits zero.
+              Welcome to Grand Tech AI – Vice City Heist, a three-round AI challenge where
+              strategy, creativity, and technical skills determine the ultimate champion. Battle
+              through the Quiz Arena, conquer the Vice City Heist missions, and earn your place in
+              the Final AI Challenge.
             </motion.p>
           </div>
         </div>
