@@ -1,5 +1,5 @@
 import { isSupabaseConfigured, supabase } from './supabase';
-import { ROUND3_CARD_COUNT, ROUND3_PROBLEMS } from '../data/round3Problems';
+import { ROUND3_CARD_COUNT } from '../data/round3Problems';
 import type { Round3Assignment, Round3Config, Round3Status, TeamDocument } from '../types/game';
 
 interface RoundSettingRow {
@@ -70,29 +70,14 @@ function mapAssignmentRow(row: Round3AssignmentRow): Round3Assignment {
 }
 
 /**
- * Deterministic bijection mapping Card # (1..15) -> unique Problem # (1..15).
- * Ensures no two cards ever map to the same problem statement.
+ * Direct ordered mapping: Card #1 -> Problem #1 (PS-01) through Card #15 -> Problem #15 (PS-15).
  */
 export function getProblemNumberForCard(
   cardNumber: number,
-  _cardCount: number,
-  shuffleSeed: number
+  _cardCount = ROUND3_CARD_COUNT,
+  _shuffleSeed?: number
 ): number {
-  const pool = ROUND3_PROBLEMS.map((p) => p.problemNumber);
-  let state = (shuffleSeed >>> 0) || 202601;
-  const nextRand = () => {
-    state += 0x6d2b79f5;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(nextRand() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  const index = Math.max(0, Math.min(pool.length - 1, cardNumber - 1));
-  return pool[index];
+  return Math.max(1, Math.min(ROUND3_CARD_COUNT, Math.floor(cardNumber)));
 }
 
 function readLocalConfig(): Round3Config {
