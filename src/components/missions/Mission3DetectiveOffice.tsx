@@ -1,17 +1,17 @@
 import React, { useState } from 'react';
-import { AlertCircle, FileCode2 } from 'lucide-react';
+import { AlertCircle, FileCode2, Lock } from 'lucide-react';
 import { validateMission3Solution } from '../../data/round2AnswerKey';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
+  isLocked: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
 export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved =
@@ -23,13 +23,14 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    const check = validateMission3Solution(blank1, blank2, blank3);
-    if (!check.valid) {
+    if (isLocked || submitting) return;
+    if (!blank1.trim() || !blank2.trim() || !blank3.trim()) {
       soundEngine.playError();
-      setError(check.message);
+      setError('Fill in all three missing expressions before locking your answer.');
       return;
     }
 
+    const check = validateMission3Solution(blank1, blank2, blank3);
     setError(null);
     setSubmitting(true);
     try {
@@ -39,9 +40,12 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
           blank2: blank2.trim(),
           blank3: blank3.trim(),
         },
-        100,
-        true
+        check.valid ? 100 : 0,
+        check.valid
       );
+    } catch (err) {
+      soundEngine.playError();
+      setError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -49,6 +53,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Left: Incomplete Blueprint Code */}
       <div className="lg:col-span-7 rounded-2xl bg-black/55 border border-[#ff7b00]/40 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#ffb366]">
@@ -87,10 +92,11 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
         <p className="text-xs text-white/70 leading-relaxed">
           Reconstruct the function so it calculates the sum of all even numbers from{' '}
           <code className="text-[#00f5d4]">1</code> to <code className="text-[#00f5d4]">n</code>,
-          inclusive, for any valid positive integer <code className="text-[#00f5d4]">n</code>.
+          inclusive. Single submission only — your expressions lock once submitted.
         </p>
       </div>
 
+      {/* Right: 3 Expression Inputs */}
       <div className="lg:col-span-5 rounded-2xl bg-black/50 border border-white/15 p-5 space-y-4">
         <h4 className="font-display text-2xl tracking-wider text-white">
           Submit Missing Expressions
@@ -102,6 +108,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
           </label>
           <input
             type="text"
+            disabled={isLocked}
             value={blank1}
             onChange={(e) => {
               setError(null);
@@ -109,7 +116,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
             }}
             spellCheck={false}
             placeholder="Expression 1..."
-            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm focus:outline-none focus:border-[#ff7b00]"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm focus:outline-none focus:border-[#ff7b00] disabled:opacity-80"
           />
         </div>
 
@@ -119,6 +126,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
           </label>
           <input
             type="text"
+            disabled={isLocked}
             value={blank2}
             onChange={(e) => {
               setError(null);
@@ -126,7 +134,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
             }}
             spellCheck={false}
             placeholder="Expression 2..."
-            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm focus:outline-none focus:border-[#ff7b00]"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm focus:outline-none focus:border-[#ff7b00] disabled:opacity-80"
           />
         </div>
 
@@ -136,6 +144,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
           </label>
           <input
             type="text"
+            disabled={isLocked}
             value={blank3}
             onChange={(e) => {
               setError(null);
@@ -143,7 +152,7 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
             }}
             spellCheck={false}
             placeholder="Expression 3..."
-            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm focus:outline-none focus:border-[#ff7b00]"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm focus:outline-none focus:border-[#ff7b00] disabled:opacity-80"
           />
         </div>
 
@@ -154,18 +163,21 @@ export const Mission3DetectiveOffice: React.FC<MissionProps> = ({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={submitting}
-          className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
-        >
-          {submitting
-            ? 'VERIFYING...'
-            : alreadyCompleted
-              ? 'RE-SUBMIT BLUEPRINT'
-              : 'RECONSTRUCT BLUEPRINT'}
-        </button>
+        {isLocked ? (
+          <div className="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70 flex items-center justify-center gap-2">
+            <Lock className="w-4 h-4" />
+            <span>Answer Locked — No Resubmission</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
+          >
+            {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK ANSWER'}
+          </button>
+        )}
       </div>
     </div>
   );

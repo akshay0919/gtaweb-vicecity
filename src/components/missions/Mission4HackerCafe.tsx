@@ -13,7 +13,7 @@ import { soundEngine } from '../../utils/sound';
 interface MissionProps {
   teamId: string;
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
+  isLocked: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
@@ -26,7 +26,7 @@ interface Mission4Draft {
 export const Mission4HackerCafe: React.FC<MissionProps> = ({
   teamId,
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved =
@@ -46,7 +46,7 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
   }));
 
   const [fragments, setFragments] = useState<Partial<Record<1 | 2 | 3, string>>>(() => {
-    if (alreadyCompleted) {
+    if (isLocked) {
       return { 1: '03 – 12', 2: '15 – 21', 3: '04' };
     }
     return draft?.fragments ?? {};
@@ -70,6 +70,7 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
   const allThreeUnlocked = Boolean(fragments[1] && fragments[2] && fragments[3]);
 
   const handleVerifyChallenge = (id: 1 | 2 | 3) => {
+    if (isLocked) return;
     const res = validateMission4Challenge(id, inputs[id]);
     if (!res.valid || !res.fragment) {
       soundEngine.playError();
@@ -83,19 +84,19 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
   };
 
   const handleSubmitFinal = async () => {
+    if (isLocked || submitting) return;
     if (!allThreeUnlocked) {
       soundEngine.playError();
-      setFinalError('Recover all three encrypted fragments before submitting the final access word.');
+      setFinalError('Recover all three encrypted fragments before locking your final access word.');
+      return;
+    }
+    if (!finalWord.trim()) {
+      soundEngine.playError();
+      setFinalError('Enter the five-letter access word before submitting.');
       return;
     }
 
     const check = validateMission4FinalWord(finalWord);
-    if (!check.valid) {
-      soundEngine.playError();
-      setFinalError(check.message);
-      return;
-    }
-
     setFinalError(null);
     setSubmitting(true);
     try {
@@ -107,9 +108,12 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
           fragments: [fragments[1], fragments[2], fragments[3]],
           finalWord: finalWord.trim().toUpperCase(),
         },
-        100,
-        true
+        check.valid ? 100 : 0,
+        check.valid
       );
+    } catch (err) {
+      soundEngine.playError();
+      setFinalError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -117,6 +121,7 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Three Mini-Challenges */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {MISSION4_CHALLENGES.map((ch) => {
           const unlockedFrag = fragments[ch.id];
@@ -161,18 +166,18 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    disabled={Boolean(unlockedFrag)}
+                    disabled={isLocked || Boolean(unlockedFrag)}
                     value={inputs[ch.id]}
                     onChange={(e) => {
                       setChallengeErrors((prev) => ({ ...prev, [ch.id]: undefined }));
                       setInputs((prev) => ({ ...prev, [ch.id]: e.target.value }));
                     }}
                     placeholder={ch.placeholder}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm uppercase focus:outline-none focus:border-[#9d4edd] disabled:opacity-70"
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm uppercase focus:outline-none focus:border-[#9d4edd] disabled:opacity-75"
                   />
                   <button
                     type="button"
-                    disabled={Boolean(unlockedFrag)}
+                    disabled={isLocked || Boolean(unlockedFrag)}
                     onClick={() => handleVerifyChallenge(ch.id)}
                     className="px-3.5 py-2 rounded-xl bg-[#9d4edd]/30 hover:bg-[#9d4edd]/45 border border-[#c77dff]/50 text-xs font-mono-tech font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-default"
                   >
@@ -194,6 +199,7 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
         })}
       </div>
 
+      {/* Fragment Summary & Final Reveal */}
       <div
         className={`rounded-2xl p-5 border transition ${
           allThreeUnlocked
@@ -244,6 +250,7 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
             <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
               <input
                 type="text"
+                disabled={isLocked}
                 maxLength={12}
                 value={finalWord}
                 onChange={(e) => {
@@ -251,23 +258,24 @@ export const Mission4HackerCafe: React.FC<MissionProps> = ({
                   setFinalWord(e.target.value);
                 }}
                 placeholder="Enter 5-letter secret access word..."
-                className="flex-1 px-4 py-3 rounded-xl bg-black/70 border border-white/25 text-white font-mono-tech text-base uppercase tracking-[0.2em] focus:outline-none focus:border-[#00f5d4]"
+                className="flex-1 px-4 py-3 rounded-xl bg-black/70 border border-white/25 text-white font-mono-tech text-base uppercase tracking-[0.2em] focus:outline-none focus:border-[#00f5d4] disabled:opacity-80"
               />
-              <button
-                type="button"
-                onClick={handleSubmitFinal}
-                disabled={submitting}
-                className="vice-btn-cyan px-8 py-3 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="w-5 h-5" />
-                <span>
-                  {submitting
-                    ? 'DECODING...'
-                    : alreadyCompleted
-                      ? 'RE-SUBMIT WORD'
-                      : 'DECODE EVIDENCE'}
-                </span>
-              </button>
+              {isLocked ? (
+                <div className="px-6 py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70 flex items-center justify-center gap-2">
+                  <Lock className="w-4 h-4" />
+                  <span>Locked: {finalWord || '—'}</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSubmitFinal}
+                  disabled={submitting}
+                  className="vice-btn-cyan px-8 py-3 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  <span>{submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK WORD'}</span>
+                </button>
+              )}
             </div>
           </div>
         )}

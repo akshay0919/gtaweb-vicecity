@@ -323,9 +323,8 @@ export async function completeMission(
   score = 100,
   isCorrect = true
 ): Promise<TeamDocument> {
-  const isSingleAttempt = missionId === 'mission2';
-  if (isSingleAttempt && isMissionLocked(team.missions?.[missionId])) {
-    throw new Error('Mission 2 answer is already locked and cannot be resubmitted.');
+  if (isMissionLocked(team.missions?.[missionId])) {
+    throw new Error('This mission answer is already locked and cannot be resubmitted.');
   }
 
   let baseMissions = team.missions;
@@ -336,8 +335,8 @@ export async function completeMission(
       .eq('id', team.id)
       .maybeSingle<{ missions: TeamDocument['missions'] }>();
     if (latestRow?.missions) {
-      if (isSingleAttempt && isMissionLocked(latestRow.missions[missionId])) {
-        throw new Error('Mission 2 answer is already locked in Supabase and cannot be resubmitted.');
+      if (isMissionLocked(latestRow.missions[missionId])) {
+        throw new Error('This mission answer is already locked in Supabase and cannot be resubmitted.');
       }
       baseMissions = latestRow.missions;
     }
@@ -347,7 +346,7 @@ export async function completeMission(
     ...baseMissions,
     [missionId]: {
       completed: isCorrect,
-      locked: isSingleAttempt,
+      locked: true,
       isCorrect,
       score: isCorrect ? score : 0,
       submittedAt: Date.now(),

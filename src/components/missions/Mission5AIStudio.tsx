@@ -5,7 +5,7 @@ import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
+  isLocked: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
@@ -19,7 +19,7 @@ const VAULT_CLUES = [
 
 export const Mission5AIStudio: React.FC<MissionProps> = ({
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved = (initialAnswer as { passcode?: string } | null) ?? {};
@@ -28,17 +28,25 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    const check = validateMission5Solution(passcode);
-    if (!check.valid) {
+    if (isLocked || submitting) return;
+    if (!/^\d{4}$/.test(passcode.trim())) {
       soundEngine.playError();
-      setError(check.message);
+      setError('Enter all 4 digits before locking your passcode.');
       return;
     }
 
+    const check = validateMission5Solution(passcode);
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete({ passcode: passcode.trim() }, 100, true);
+      await onComplete(
+        { passcode: passcode.trim() },
+        check.valid ? 100 : 0,
+        check.valid
+      );
+    } catch (err) {
+      soundEngine.playError();
+      setError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -46,6 +54,7 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Left: Intelligence Report */}
       <div className="lg:col-span-7 rounded-2xl bg-black/50 border border-[#ff2a85]/40 p-5 space-y-4">
         <div className="flex items-center justify-between">
           <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#ff85bc]">
@@ -72,6 +81,7 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
         </ul>
       </div>
 
+      {/* Right: Vault Keypad Input */}
       <div className="lg:col-span-5 rounded-2xl bg-black/50 border border-white/15 p-5 space-y-5">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl bg-[#ff2a85]/20 border border-[#ff2a85]/50 flex items-center justify-center text-[#ff85bc]">
@@ -82,7 +92,7 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
               Enter Vault Passcode
             </h4>
             <p className="text-xs text-white/60 mt-1">
-              Submit the unique four-digit passcode.
+              Single submission only — passcode locks once submitted.
             </p>
           </div>
         </div>
@@ -96,6 +106,7 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              disabled={isLocked}
               maxLength={4}
               value={passcode}
               onChange={(e) => {
@@ -103,7 +114,7 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
                 setPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
               }}
               placeholder="_ _ _ _"
-              className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#ff2a85]"
+              className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#ff2a85] disabled:opacity-80"
             />
           </div>
         </div>
@@ -115,18 +126,21 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={submitting}
-          className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
-        >
-          {submitting
-            ? 'VERIFYING...'
-            : alreadyCompleted
-              ? 'RE-SUBMIT PASSCODE'
-              : 'CRACK VAULT'}
-        </button>
+        {isLocked ? (
+          <div className="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70 flex items-center justify-center gap-2">
+            <Lock className="w-4 h-4" />
+            <span>Passcode Locked: {passcode || '—'}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
+          >
+            {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK PASSCODE'}
+          </button>
+        )}
       </div>
     </div>
   );

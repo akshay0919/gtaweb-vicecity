@@ -129,8 +129,8 @@ export const CityMap: React.FC<CityMapProps> = ({
   };
 
   const isWrong = (id: BuildingMeta['id']): boolean => {
-    if (id !== 'mission2') return false;
-    return isMissionWrongLocked(missions.mission2);
+    if (id === 'vault') return false;
+    return isMissionWrongLocked(missions[id as MissionId]);
   };
 
   return (

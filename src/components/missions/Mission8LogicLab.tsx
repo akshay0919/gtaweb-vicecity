@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, GitBranch, HelpCircle, Terminal } from 'lucide-react';
+import { AlertCircle, GitBranch, HelpCircle, Lock, Terminal } from 'lucide-react';
 import {
   MISSION8_OPTIONAL_HINT,
   validateMission8Solution,
@@ -8,13 +8,13 @@ import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
+  isLocked: boolean;
   onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
 export const Mission8LogicLab: React.FC<MissionProps> = ({
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved = (initialAnswer as { output?: string; hintUsed?: boolean } | null) ?? {};
@@ -24,17 +24,25 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    const check = validateMission8Solution(output);
-    if (!check.valid) {
+    if (isLocked || submitting) return;
+    if (!output.trim()) {
       soundEngine.playError();
-      setError(check.message);
+      setError('Enter the final output number before locking your answer.');
       return;
     }
 
+    const check = validateMission8Solution(output);
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete({ output: output.trim(), hintUsed: showHint }, 100, true);
+      await onComplete(
+        { output: output.trim(), hintUsed: showHint },
+        check.valid ? 100 : 0,
+        check.valid
+      );
+    } catch (err) {
+      soundEngine.playError();
+      setError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -42,6 +50,7 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left: Visual Execution Flowchart Diagram */}
       <div className="lg:col-span-7 rounded-2xl bg-[#f8fafc] border-2 border-[#9d4edd]/60 p-4 sm:p-5 shadow-[0_0_32px_rgba(157,78,221,0.25)]">
         <div className="flex items-center justify-between mb-2 text-xs font-mono-tech text-slate-600">
           <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-800">
@@ -153,6 +162,7 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
         </svg>
       </div>
 
+      {/* Right: Output Input & Optional Hint */}
       <div className="lg:col-span-5 space-y-4">
         <div className="rounded-2xl bg-black/50 border border-[#9d4edd]/40 p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -160,24 +170,26 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
               <Terminal className="w-4 h-4" />
               Final Protocol Output
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setShowHint((h) => !h);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#9d4edd]/20 border border-[#c77dff]/45 text-xs text-[#e0b3ff] cursor-pointer"
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
-              <span>{showHint ? 'Hide Hint' : 'Request Optional Hint'}</span>
-            </button>
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowHint((h) => !h);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#9d4edd]/20 border border-[#c77dff]/45 text-xs text-[#e0b3ff] cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>{showHint ? 'Hide Hint' : 'Request Optional Hint'}</span>
+              </button>
+            )}
           </div>
 
           <p className="text-xs text-white/75 leading-relaxed">
             Carefully trace the flowchart and predict the final output. Submit{' '}
             <strong className="text-white">only the number</strong> printed by the final{' '}
-            <code className="text-[#00f5d4]">Print code</code> box. Solve manually without running
-            code.
+            <code className="text-[#00f5d4]">Print code</code> box. Single submission only — your
+            answer locks once submitted.
           </p>
 
           {showHint && (
@@ -196,13 +208,14 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              disabled={isLocked}
               value={output}
               onChange={(e) => {
                 setError(null);
                 setOutput(e.target.value.replace(/[^\d-]/g, ''));
               }}
               placeholder="Enter printed number..."
-              className="w-full px-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold text-[#ffd166] text-center focus:outline-none focus:border-[#9d4edd]"
+              className="w-full px-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold text-[#ffd166] text-center focus:outline-none focus:border-[#9d4edd] disabled:opacity-80"
             />
           </div>
 
@@ -213,18 +226,21 @@ export const Mission8LogicLab: React.FC<MissionProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={submitting}
-            className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
-          >
-            {submitting
-              ? 'VERIFYING...'
-              : alreadyCompleted
-                ? 'RE-SUBMIT OUTPUT'
-                : 'EXECUTE FINAL PROTOCOL'}
-          </button>
+          {isLocked ? (
+            <div className="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70 flex items-center justify-center gap-2">
+              <Lock className="w-4 h-4" />
+              <span>Answer Locked: {output || '—'}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
+            >
+              {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK OUTPUT'}
+            </button>
+          )}
         </div>
       </div>
     </div>
