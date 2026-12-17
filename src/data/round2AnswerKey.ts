@@ -224,7 +224,7 @@ export const MISSION6_HINTS = {
     code: `count = 0\nfor i in [2, 5, 8, 3]:\n    if i % 2 == 0:\n        count += 2\n    else:\n        count -= 1\nprint(count)`,
     expectedOutput: '2',
     hintText:
-      'Think about what should happen to your current streak whenever a failed connection appears.',
+      'Maintain a counter for consecutive 1s. Whenever you encounter a 0, reset the counter to zero.',
   },
   hint2: {
     title: 'Hint Unlock Challenge 2',
@@ -232,7 +232,7 @@ export const MISSION6_HINTS = {
     code: `total = 0\nbest = 0\nfor i in [3, 1, 4, 2, 5]:\n    if i % 2 == 1:\n        total += i\n    else:\n        total -= i\n    best = max(best, total)\nprint(total, best)`,
     expectedOutput: '3 4',
     hintText:
-      'The longest streak may have occurred before the current position. Consider keeping track of two different values.',
+      'Maintain a separate variable for the maximum streak. Update it whenever the current streak exceeds the previous maximum.',
   },
 } as const;
 

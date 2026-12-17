@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, Clock, Lock, Sparkles, X, XCircle } from 'lucide-react';
+import { CheckCircle2, Lock, Sparkles, X, XCircle } from 'lucide-react';
 import {
   isMissionLocked,
   PROGRESS_PER_MISSION,
@@ -37,14 +37,9 @@ export const MissionModal: React.FC<MissionModalProps> = ({
   onMissionComplete,
 }) => {
   const [submittedOutcome, setSubmittedOutcome] = useState<'correct' | 'wrong' | null>(null);
-  const [elapsedSec, setElapsedSec] = useState(0);
 
   useEffect(() => {
     setSubmittedOutcome(null);
-    setElapsedSec(0);
-    if (!building) return;
-    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
   }, [building]);
 
   if (!building || building.id === 'vault') return null;
@@ -58,9 +53,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
     await onMissionComplete(missionId, answer, score, correct);
     setSubmittedOutcome(correct ? 'correct' : 'wrong');
   };
-
-  const mins = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
-  const secs = String(elapsedSec % 60).padStart(2, '0');
 
   return (
     <AnimatePresence>
@@ -85,13 +77,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[#00f5d4] text-xs font-mono-tech uppercase">
                   {building.category}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#ffd166]/15 border border-[#ffd166]/40 text-[#ffd166] text-xs font-mono-tech uppercase">
-                  {building.difficulty}
-                  {building.suggestedTime ? ` • ${building.suggestedTime}` : ''}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-mono-tech uppercase">
-                  +{PROGRESS_PER_MISSION}%
                 </span>
 
                 {locked && (
@@ -125,10 +110,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
             </div>
 
             <div className="flex items-center gap-3 ml-auto">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/45 border border-white/15 font-mono-tech text-xs text-white/75">
-                <Clock className="w-3.5 h-3.5 text-[#00f5d4]" />
-                <span>{mins}:{secs}</span>
-              </div>
               <button
                 type="button"
                 onClick={() => {

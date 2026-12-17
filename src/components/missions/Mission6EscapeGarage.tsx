@@ -86,6 +86,59 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
     }
   };
 
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const target = e.currentTarget;
+    const start = target.selectionStart;
+    const end = target.selectionEnd;
+    const value = target.value;
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const before = value.slice(0, start);
+      const after = value.slice(end);
+      const lastNewline = before.lastIndexOf('\n');
+      const currentLine = before.slice(lastNewline + 1);
+      const indentMatch = currentLine.match(/^[ \t]*/);
+      const baseIndent = indentMatch ? indentMatch[0] : '';
+      const lineNoComment = currentLine.replace(/#.*$/, '').trimEnd();
+      const nextIndent = lineNoComment.endsWith(':') ? `${baseIndent}    ` : baseIndent;
+      const nextPos = start + 1 + nextIndent.length;
+
+      setError(null);
+      setCode(`${before}\n${nextIndent}${after}`);
+      requestAnimationFrame(() => {
+        target.selectionStart = nextPos;
+        target.selectionEnd = nextPos;
+      });
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      setError(null);
+      if (e.shiftKey) {
+        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+        const match = value.slice(lineStart).match(/^ {1,4}/);
+        if (match) {
+          const removeLen = match[0].length;
+          const nextPos = Math.max(lineStart, start - removeLen);
+          setCode(value.slice(0, lineStart) + value.slice(lineStart + removeLen));
+          requestAnimationFrame(() => {
+            target.selectionStart = nextPos;
+            target.selectionEnd = nextPos;
+          });
+        }
+        return;
+      }
+      const nextPos = start + 4;
+      setCode(`${value.slice(0, start)}    ${value.slice(end)}`);
+      requestAnimationFrame(() => {
+        target.selectionStart = nextPos;
+        target.selectionEnd = nextPos;
+      });
+    }
+  };
+
   const handleUnlockHint = (key: 'hint1' | 'hint2') => {
     const val = key === 'hint1' ? hint1Input : hint2Input;
     const res = validateMission6HintChallenge(key, val);
@@ -210,6 +263,7 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
 
           <textarea
             value={code}
+            onKeyDown={handleEditorKeyDown}
             onChange={(e) => {
               setError(null);
               setCode(e.target.value);
