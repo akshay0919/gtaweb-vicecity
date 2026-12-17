@@ -49,7 +49,57 @@ function splitTopLevelArgs(input: string): string[] {
   return parts;
 }
 
+function splitTopLevelTernary(
+  expr: string
+): { truePart: string; cond: string; falsePart: string } | null {
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let ifPos = -1;
+
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    const prev = i > 0 ? expr[i - 1] : '';
+    if (ch === "'" && !inDouble && prev !== '\\') inSingle = !inSingle;
+    else if (ch === '"' && !inSingle && prev !== '\\') inDouble = !inDouble;
+    else if (!inSingle && !inDouble) {
+      if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      else if (depth === 0) {
+        if (
+          ifPos === -1 &&
+          expr.slice(i, i + 2) === 'if' &&
+          (i === 0 || !/[A-Za-z0-9_]/.test(expr[i - 1])) &&
+          !/[A-Za-z0-9_]/.test(expr[i + 2] ?? '')
+        ) {
+          ifPos = i;
+          i++;
+        } else if (
+          ifPos !== -1 &&
+          expr.slice(i, i + 4) === 'else' &&
+          (i === 0 || !/[A-Za-z0-9_]/.test(expr[i - 1])) &&
+          !/[A-Za-z0-9_]/.test(expr[i + 4] ?? '')
+        ) {
+          const truePart = expr.slice(0, ifPos).trim();
+          const cond = expr.slice(ifPos + 2, i).trim();
+          const falsePart = expr.slice(i + 4).trim();
+          if (truePart && cond && falsePart) {
+            return { truePart, cond, falsePart };
+          }
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 function translateExpr(expr: string): string {
+  const ternary = splitTopLevelTernary(expr);
+  if (ternary) {
+    return `((${translateExpr(ternary.cond)}) ? (${translateExpr(ternary.truePart)}) : (${translateExpr(ternary.falsePart)}))`;
+  }
+
   // Replace Python tokens outside string literals
   const tokens: string[] = [];
   let i = 0;
@@ -367,6 +417,31 @@ export function transpilePythonSubset(source: string): TranspileResult {
       continue;
     }
 
+    // Tuple / simultaneous assignment (e.g. count, maximum = 0, 0)
+    const tupleAssign = trimmed.match(
+      /^([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)+)\s*=(?!=)\s*(.+)$/
+    );
+    if (tupleAssign) {
+      const targets = tupleAssign[1].split(',').map((t) => t.trim());
+      const rhsParts = splitTopLevelArgs(tupleAssign[2]).map(translateExpr);
+      if (targets.length !== rhsParts.length) {
+        throw new Error(`ValueError on line ${lineIdx + 1}: unpacked tuple size mismatch.`);
+      }
+      rhsParts.forEach((r) => {
+        const unk = findUnassignedIdentifiers(r, currentDeclared());
+        if (unk.length > 0) {
+          throw new Error(`NameError on line ${lineIdx + 1}: name '${unk[0]}' is not defined.`);
+        }
+      });
+      const newVars = targets.filter((t) => !currentDeclared().has(t));
+      newVars.forEach((t) => scopeStack[scopeStack.length - 1].add(t));
+      if (newVars.length > 0) {
+        jsLines.push(`var ${newVars.join(', ')};`);
+      }
+      jsLines.push(`[${targets.join(', ')}] = [${rhsParts.join(', ')}];`);
+      continue;
+    }
+
     const simpleAssign = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)\s*(.+)$/);
     if (simpleAssign) {
       const target = simpleAssign[1];
@@ -398,7 +473,9 @@ export function transpilePythonSubset(source: string): TranspileResult {
   }
   while (indentStack.length > 1) {
     indentStack.pop();
-    scopeStack.pop();
+    if (scopeKindStack.pop()) {
+      scopeStack.pop();
+    }
     jsLines.push('}');
   }
 
