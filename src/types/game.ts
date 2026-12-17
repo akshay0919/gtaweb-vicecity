@@ -118,6 +118,7 @@ export interface Round3Assignment {
   teamName: string;
   selectedCardNumber: number;
   assignedProblemNumber: number;
+  assignedProblemId: string;
   createdAt: number;
 }
 export type QuizCategory = 'first_year' | 'second_year';

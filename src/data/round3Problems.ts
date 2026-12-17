@@ -1,156 +1,293 @@
 export interface Round3Problem {
+  cardNumber: number;
   problemNumber: number;
+  problemId: string;
   title: string;
   statement: string;
+  objective: string;
+  minimumRequirements: string[];
+  expectedDemonstration: string;
 }
+
+export const ROUND3_CARD_COUNT = 15;
 
 export const ROUND3_PROBLEMS: Round3Problem[] = [
   {
+    cardNumber: 1,
     problemNumber: 1,
-    title: 'AI Campus Helpdesk Copilot',
+    problemId: 'PS-01',
+    title: 'Emergency Dispatch',
     statement:
-      'Build an intelligent student helpdesk assistant with RAG over college academic policies, timetable FAQs, and fee deadlines. Include citation links for every generated answer, fallback escalation to a human coordinator when confidence is low, and a clean chat interface.',
+      'Multiple emergencies have been reported across Neon City, but the number of available response teams is limited. Traditional dispatch systems are struggling to prioritise incidents.',
+    objective:
+      'Develop a smart emergency-response management system that helps dispatch teams respond efficiently.',
+    minimumRequirements: [
+      'Register emergency incidents with location, type and severity.',
+      'Prioritise incidents according to urgency.',
+      'Recommend an available response team.',
+      'Display incident status on a dashboard.',
+    ],
+    expectedDemonstration:
+      'Show how the system prioritises and assigns resources when three emergencies are reported simultaneously.',
   },
   {
+    cardNumber: 2,
     problemNumber: 2,
-    title: 'Smart Emergency Blood & Donor Router',
+    problemId: 'PS-02',
+    title: 'Gridlock Protocol',
     statement:
-      'Design a real-time web platform connecting hospital blood banks with verified nearby donors. Support blood-group compatibility matching, urgency filtering, live request status tracking, and duplicate-request throttling to prevent spam alerts.',
+      'A disruption has left several intersections in Neon City severely congested. Fixed signal timings are no longer suitable because traffic demand varies between roads throughout the day.',
+    objective:
+      'Develop an adaptive traffic-management system that helps reduce congestion at simulated intersections.',
+    minimumRequirements: [
+      'Accept traffic density data from multiple approaches.',
+      'Identify congestion and recommend signal timings within a defined cycle.',
+      'Display current and recommended timings.',
+      'Update the recommendations as traffic conditions change.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system responds when traffic density changes at an intersection.',
   },
   {
+    cardNumber: 3,
     problemNumber: 3,
-    title: 'Code Review & Bug Risk Analyzer',
+    problemId: 'PS-03',
+    title: 'Ghost in the Grid',
     statement:
-      'Create a developer tool where users paste a code snippet or PR diff and receive structured static + AI feedback covering security vulnerabilities, time-complexity bottlenecks, edge-case bugs, and copy-ready patched code.',
+      "Unusual activity has been detected in Neon City's digital infrastructure. Security analysts must review large volumes of login records to distinguish ordinary activity from behaviour that warrants investigation.",
+    objective:
+      'Develop a defensive security-monitoring system that identifies suspicious activity in fictional login records.',
+    minimumRequirements: [
+      'Load or generate synthetic authentication records.',
+      'Detect repeated login failures and another type of unusual activity.',
+      'Assign risk levels to suspicious events.',
+      'Display flagged records and the reasons for alerts.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system distinguishes normal login activity from suspicious events.',
   },
   {
+    cardNumber: 4,
     problemNumber: 4,
-    title: 'Adaptive Study Planner & Recall Coach',
+    problemId: 'PS-04',
+    title: 'Operation Blackout',
     statement:
-      'Build a personalized exam-prep companion that generates spaced-repetition revision schedules from syllabus topics and remaining days. Track mastery levels per topic and dynamically adjust daily workloads when a student falls behind.',
+      'A major simulated power outage has left Neon City dependent on limited backup capacity. Essential service facilities, public buildings and businesses are competing for the remaining supply.',
+    objective:
+      'Develop a simulated power-allocation system that helps Neon City distribute limited backup power efficiently.',
+    minimumRequirements: [
+      'Record available power capacity and building demand.',
+      'Recognise the priority of different facilities.',
+      'Recommend allocations within available capacity and individual demand.',
+      'Display unmet demand and update the allocation when capacity changes.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the allocation changes when available backup power decreases.',
   },
   {
+    cardNumber: 5,
     problemNumber: 5,
-    title: 'Accessible Sign-to-Text Classroom Bridge',
+    problemId: 'PS-05',
+    title: 'The Supply Drop',
     statement:
-      'Prototype a web accessibility tool that converts live typed or spoken instructor prompts into high-contrast visual captions, simplified bullet summaries, and quick-reply action buttons for hearing-impaired learners.',
+      'Several districts urgently require essential supplies, but the central warehouse cannot fulfil every request. The distribution team must ensure limited stock reaches the areas that need it most.',
+    objective:
+      'Develop an inventory and distribution system that helps manage competing requests for essential supplies.',
+    minimumRequirements: [
+      'Register available stock and district supply requests.',
+      'Prioritise requests based on urgency.',
+      'Recommend allocations without exceeding stock or requested quantities.',
+      'Track fulfilled requests, remaining inventory and shortages.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how supplies are distributed when demand exceeds available stock, then update the stock.',
   },
   {
+    cardNumber: 6,
     problemNumber: 6,
-    title: 'Fake News & Claim Verification Lens',
+    problemId: 'PS-06',
+    title: 'The Corrupted Archive',
     statement:
-      'Develop a credibility checker that breaks a viral headline or paragraph into verifiable atomic claims, highlights sensational or manipulative phrasing, and outputs a transparent evidence checklist explaining why each claim appears reliable or suspicious.',
+      "A system failure has corrupted Neon City's municipal records. Duplicate entries, missing information and inconsistent formats are making the database unreliable.",
+    objective:
+      'Develop a data-cleaning system that helps city administrators recover reliable information from messy records.',
+    minimumRequirements: [
+      'Accept a sample dataset and display its original records.',
+      'Identify duplicated, incomplete and inconsistently formatted records.',
+      'Apply or propose traceable corrections without inventing unknown values.',
+      'Present the cleaned data and a before-and-after quality summary.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system processes a dataset containing a mixture of data-quality issues.',
   },
   {
+    cardNumber: 7,
     problemNumber: 7,
-    title: 'Zero-Waste Hostel Canteen Forecaster',
+    problemId: 'PS-07',
+    title: 'Safe Passage',
     statement:
-      'Create a meal-demand prediction and pre-booking dashboard for campus hostels. Students opt in/out before cutoffs, kitchen staff view live plate counts and surplus alerts, and excess food can be flagged quickly for local NGO pickup.',
+      'Flooding in a fictional district of Neon City has made several roads unavailable. Residents need a way to determine whether they can reach a designated shelter as road conditions change.',
+    objective:
+      'Develop a simulated route-planning system that helps identify feasible routes to designated shelters.',
+    minimumRequirements: [
+      'Represent a fictional network of roads and locations.',
+      'Allow selection of an origin and shelter and changes to road status.',
+      'Recommend a route that respects road closures and hazard constraints.',
+      'Display the route and its cost, or indicate that no route is available.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the recommended route changes when a road becomes unavailable.',
   },
   {
+    cardNumber: 8,
     problemNumber: 8,
-    title: 'Interactive SQL Query Sandbox & Visualizer',
+    problemId: 'PS-08',
+    title: 'Operation Truth Seeker',
     statement:
-      'Build an educational SQL playground that executes SELECT/JOIN/GROUP BY queries on sample datasets and visually animates step-by-step how rows are filtered, joined, grouped, and sorted so beginners understand query execution order.',
+      'Conflicting announcements about city services are spreading across Neon City. The city information desk needs to assess claims using a reference set of fictional official statements.',
+    objective:
+      'Develop an information-verification system that evaluates claims against available fictional official announcements.',
+    minimumRequirements: [
+      'Accept reference announcements and claims for review.',
+      'Identify evidence relevant to each claim.',
+      'Classify claims as supported, contradicted or unverified.',
+      'Display the supporting evidence and explain the assessment.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system evaluates claims that are supported, contradicted or not addressed by the references.',
   },
   {
+    cardNumber: 9,
     problemNumber: 9,
-    title: 'Smart Bus & Shuttle Crowd Tracker',
+    problemId: 'PS-09',
+    title: 'Checkpoint Overflow',
     statement:
-      'Design a commuter app for campus shuttles showing live route stops, estimated arrival windows, seat occupancy indicators reported by riders/drivers, and instant alerts when a shuttle fills up or changes route.',
+      'Public service centres across Neon City are experiencing uneven crowds. Some centres have shorter queues but serve visitors more slowly, making it difficult to choose where to go.',
+    objective:
+      'Develop a queue-management system that helps visitors identify a suitable public service centre.',
+    minimumRequirements: [
+      'Track queue lengths, service capacity and centre availability.',
+      'Estimate expected waiting times.',
+      'Recommend an available centre based on relevant conditions.',
+      'Display comparable waiting times and update recommendations when queues change.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the recommended centre changes when waiting conditions change.',
   },
   {
+    cardNumber: 10,
     problemNumber: 10,
-    title: 'Resume-to-Role Skill Gap Matcher',
+    problemId: 'PS-10',
+    title: 'Cloud Under Pressure',
     statement:
-      'Create a career readiness tool that parses a student resume against a target job description, scores overlapping vs. missing technical skills, suggests concrete mini-projects to close gaps, and rewrites weak bullet points with measurable impact.',
+      "Neon City's cloud infrastructure is experiencing unpredictable workloads. Some services are nearly overloaded while others have unused resources.",
+    objective:
+      'Develop a cloud-resource monitoring system that recommends efficient capacity adjustments in a simulated cloud environment.',
+    minimumRequirements: [
+      'Display simulated resource-utilisation metrics for multiple services.',
+      'Identify overloaded and underutilised services.',
+      'Recommend appropriate capacity adjustments with reasons.',
+      'Show the estimated effect and update recommendations when workloads change.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system responds when the workload of a cloud service increases or decreases.',
   },
   {
+    cardNumber: 11,
     problemNumber: 11,
-    title: 'Phishing & Scam Link Inspector',
+    problemId: 'PS-11',
+    title: 'Neon City: Red Alert',
     statement:
-      'Build a browser-safe URL & message analyzer that detects lookalike domains, suspicious redirects, urgency manipulation patterns, and exposed tracking parameters, showing users a plain-English risk breakdown before they click.',
+      'Environmental sensors across Neon City are reporting abnormal readings. Operators must understand which districts require attention and whether conditions are changing over time.',
+    objective:
+      'Develop an environmental-monitoring system that helps city operators detect and understand abnormal readings.',
+    minimumRequirements: [
+      'Accept readings from multiple districts and at least two sensor types.',
+      'Identify readings outside declared demonstration-only limits.',
+      'Display alert severity and the reason for each alert.',
+      'Present reading trends and update alerts when conditions change.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system detects a new abnormal sensor reading and communicates the alert.',
   },
   {
+    cardNumber: 12,
     problemNumber: 12,
-    title: 'Collaborative Lab Equipment Scheduler',
+    problemId: 'PS-12',
+    title: 'Lost in the City',
     statement:
-      'Develop a conflict-free booking portal for university hardware labs and GPUs. Include quota limits per team, maintenance blackout windows, automatic waitlist promotion on cancellation, and QR check-in confirmation.',
+      "Neon City's lost-and-found desk is overwhelmed with reports of missing and recovered belongings. Descriptions vary and some details are incomplete, making manual matching difficult.",
+    objective:
+      'Develop a lost-and-found matching system that helps operators identify potential matches between item reports.',
+    minimumRequirements: [
+      'Register lost and found item reports.',
+      'Compare available item descriptions and attributes.',
+      'Rank potential matches and explain the basis for the match.',
+      'Allow matches to be reviewed and flag weak or unavailable matches.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system identifies plausible matches from several lost and found reports.',
   },
   {
+    cardNumber: 13,
     problemNumber: 13,
-    title: 'Micro-Grid Energy Peak Load Optimizer',
+    problemId: 'PS-13',
+    title: 'Broken City',
     statement:
-      'Create an interactive building energy dashboard visualizing solar generation, battery charge, and appliance loads across 24 hours. Recommend load-shifting schedules that minimize peak grid draw and cost under time-of-use tariffs.',
+      "Complaints about damaged roads, broken streetlights and waste accumulation are flooding Neon City's municipal offices. Different residents may report the same issue in different words.",
+    objective:
+      'Develop a civic-complaint management system that helps municipal staff organise and resolve public infrastructure issues.',
+    minimumRequirements: [
+      'Accept fictional civic complaints.',
+      'Categorise reported issues.',
+      'Identify potential duplicate complaints.',
+      'Prioritise issues and track resolution status without losing distinct reports.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system handles related and unrelated complaints and updates their status.',
   },
   {
+    cardNumber: 14,
     problemNumber: 14,
-    title: 'Multilingual Local Civic Issue Reporter',
+    problemId: 'PS-14',
+    title: 'The Silent Witness',
     statement:
-      'Build a citizen reporting portal where residents log potholes, water leaks, or broken streetlights with location tags, category auto-classification, duplicate-issue clustering, and a live resolution timeline.',
+      'Several reports describe the same fictional technical incident, but the information is scattered, out of order and occasionally contradictory. The documentation team needs to understand what occurred.',
+    objective:
+      'Develop an incident-report analysis system that reconstructs a reliable timeline from fragmented information.',
+    minimumRequirements: [
+      'Accept multiple fictional reports.',
+      'Extract the provided event details, locations and times.',
+      'Organise events chronologically and mark unknown times.',
+      'Flag conflicts or duplicates and retain references to the source reports.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system reconstructs a timeline from unordered and partly inconsistent reports.',
   },
   {
+    cardNumber: 15,
     problemNumber: 15,
-    title: 'API Rate-Limit & Latency Chaos Tester',
+    problemId: 'PS-15',
+    title: 'The Last Command',
     statement:
-      'Design a lightweight web utility allowing developers to simulate burst traffic, timeout failures, and exponential backoff retries against mock endpoints while displaying p50/p95 latency charts and error-rate timelines.',
-  },
-  {
-    problemNumber: 16,
-    title: 'AI Meeting Action-Item & Owner Tracker',
-    statement:
-      'Create a workspace tool that transforms raw meeting transcripts or messy notes into structured decisions, assigned action items with owners and deadlines, unresolved open questions, and exportable Markdown summaries.',
-  },
-  {
-    problemNumber: 17,
-    title: 'Peer-to-Peer Textbook & Lab Kit Exchange',
-    statement:
-      'Build a trusted campus marketplace where seniors list semester textbooks, calculators, and electronics kits for lending or resale, featuring semester/course filters, condition badges, and handover confirmation codes.',
-  },
-  {
-    problemNumber: 18,
-    title: 'Visual Regex Builder & Live Debugger',
-    statement:
-      'Develop an interactive regular-expression workbench that explains every token in plain language, highlights capture groups live against test strings, warns about catastrophic backtracking patterns, and generates ready-to-use JS/Python code.',
-  },
-  {
-    problemNumber: 19,
-    title: 'Hospital Queue & Triage Slot Estimator',
-    statement:
-      'Design an outpatient clinic flow dashboard that prioritizes emergency symptoms, estimates live waiting times per doctor desk, notifies patients when their turn is within 10 minutes, and reduces waiting-room congestion.',
-  },
-  {
-    problemNumber: 20,
-    title: 'Carbon Footprint Commute & Trip Advisor',
-    statement:
-      'Create a route comparison app that estimates travel time, cost, and CO2 emissions across walking, cycling, metro, bus, and rideshare options, encouraging lower-emission daily campus commutes with crew milestones.',
-  },
-  {
-    problemNumber: 21,
-    title: 'Dataset Cleaner & Anomaly Profiler',
-    statement:
-      'Build a browser-based CSV profiling tool that automatically flags missing values, duplicate records, type mismatches, extreme outliers, and class imbalance, letting users preview and download a cleaned dataset.',
-  },
-  {
-    problemNumber: 22,
-    title: 'Split-Expense & Settlement Minimizer',
-    statement:
-      'Design a group expense tracker for hackathons and trips that calculates exact net balances and uses a debt-simplification algorithm to minimize the total number of peer-to-peer payment transfers needed to settle up.',
-  },
-  {
-    problemNumber: 23,
-    title: 'Focus Pomodoro & Distraction Telemetry Log',
-    statement:
-      'Create a deep-work session planner pairing customizable focus/break intervals with task tagging, session interruption logs, and weekly productivity heatmaps showing which time blocks yield the highest completion rate.',
-  },
-  {
-    problemNumber: 24,
-    title: 'Disaster Relief Shelter & Supply Locator',
-    statement:
-      'Build a resilient emergency coordination map displaying active relief shelters, remaining bed capacity, drinking-water/medical supply status, and offline-friendly SOS check-in cards for stranded citizens.',
+      "Neon City's central command must coordinate multiple recovery operations under tight deadlines. Some urgent tasks cannot begin until prerequisite work is completed, and delays can disrupt the entire plan.",
+    objective:
+      'Develop a mission-planning system that helps central command organise recovery tasks efficiently.',
+    minimumRequirements: [
+      'Register tasks with priorities and prerequisite relationships.',
+      'Identify ready, blocked and completed tasks.',
+      'Recommend a feasible order that respects dependencies and priorities.',
+      'Update the plan when task progress or dependencies change.',
+    ],
+    expectedDemonstration:
+      'Demonstrate how the system adjusts its plan when a prerequisite task is completed or delayed.',
   },
 ];
 
 export function getRound3ProblemByNumber(problemNumber: number): Round3Problem | undefined {
   return ROUND3_PROBLEMS.find((p) => p.problemNumber === problemNumber);
+}
+
+export function getRound3ProblemById(problemId: string): Round3Problem | undefined {
+  return ROUND3_PROBLEMS.find((p) => p.problemId === problemId);
 }

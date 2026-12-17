@@ -1,5 +1,5 @@
 import { isSupabaseConfigured, supabase } from './supabase';
-import { ROUND3_PROBLEMS } from '../data/round3Problems';
+import { ROUND3_CARD_COUNT, ROUND3_PROBLEMS } from '../data/round3Problems';
 import type { Round3Assignment, Round3Config, Round3Status, TeamDocument } from '../types/game';
 
 interface RoundSettingRow {
@@ -17,6 +17,7 @@ interface Round3AssignmentRow {
   team_name: string;
   selected_card_number: number;
   assigned_problem_number: number;
+  assigned_problem_id?: string | null;
   created_at: number;
 }
 
@@ -30,9 +31,13 @@ const LOCAL_TEAMS_EVENT = 'gta-local-teams-updated';
 
 let r3Seq = 0;
 
+export function formatProblemId(problemNumber: number): string {
+  return `PS-${String(problemNumber).padStart(2, '0')}`;
+}
+
 export const DEFAULT_ROUND3_CONFIG: Round3Config = {
-  status: 'locked',
-  cardCount: 16,
+  status: 'unlocked',
+  cardCount: ROUND3_CARD_COUNT,
   shuffleSeed: 202601,
   startedAt: null,
   updatedAt: Date.now(),
@@ -41,33 +46,31 @@ export const DEFAULT_ROUND3_CONFIG: Round3Config = {
 function mapConfigRow(row: RoundSettingRow): Round3Config {
   const s = row.description as Round3Status;
   const status: Round3Status =
-    s === 'locked' || s === 'unlocked' || s === 'active' ? s : 'locked';
-  const parsedStarted = Number(row.title);
+    s === 'locked' || s === 'unlocked' || s === 'active' ? s : 'unlocked';
   return {
     status,
-    cardCount: Math.max(1, Math.min(ROUND3_PROBLEMS.length, Number(row.total_questions) || 16)),
+    cardCount: ROUND3_CARD_COUNT,
     shuffleSeed: Number(row.duration_minutes) || 202601,
-    startedAt:
-      status === 'active' && !Number.isNaN(parsedStarted) && parsedStarted > 1000000000000
-        ? parsedStarted
-        : null,
+    startedAt: null,
     updatedAt: Number(row.updated_at ?? Date.now()),
   };
 }
 
 function mapAssignmentRow(row: Round3AssignmentRow): Round3Assignment {
+  const problemNumber = Number(row.assigned_problem_number);
   return {
     id: row.id,
     teamId: row.team_id,
     teamName: row.team_name,
     selectedCardNumber: Number(row.selected_card_number),
-    assignedProblemNumber: Number(row.assigned_problem_number),
+    assignedProblemNumber: problemNumber,
+    assignedProblemId: row.assigned_problem_id || formatProblemId(problemNumber),
     createdAt: Number(row.created_at ?? Date.now()),
   };
 }
 
 /**
- * Deterministic bijection mapping Card # (1..cardCount) -> unique Problem # from ROUND3_PROBLEMS.
+ * Deterministic bijection mapping Card # (1..15) -> unique Problem # (1..15).
  * Ensures no two cards ever map to the same problem statement.
  */
 export function getProblemNumberForCard(
@@ -95,7 +98,9 @@ export function getProblemNumberForCard(
 function readLocalConfig(): Round3Config {
   try {
     const raw = localStorage.getItem(LOCAL_R3_CONFIG_KEY);
-    return raw ? { ...DEFAULT_ROUND3_CONFIG, ...(JSON.parse(raw) as Round3Config) } : DEFAULT_ROUND3_CONFIG;
+    return raw
+      ? { ...DEFAULT_ROUND3_CONFIG, ...(JSON.parse(raw) as Round3Config), cardCount: ROUND3_CARD_COUNT }
+      : DEFAULT_ROUND3_CONFIG;
   } catch {
     return DEFAULT_ROUND3_CONFIG;
   }
@@ -109,7 +114,11 @@ function writeLocalConfig(cfg: Round3Config): void {
 function readLocalAssignments(): Round3Assignment[] {
   try {
     const raw = localStorage.getItem(LOCAL_R3_ASSIGNMENTS_KEY);
-    return raw ? (JSON.parse(raw) as Round3Assignment[]) : [];
+    if (!raw) return [];
+    return (JSON.parse(raw) as Round3Assignment[]).map((a) => ({
+      ...a,
+      assignedProblemId: a.assignedProblemId || formatProblemId(a.assignedProblemNumber),
+    }));
   } catch {
     return [];
   }
@@ -172,20 +181,18 @@ export function subscribeRound3Config(callback: (cfg: Round3Config) => void): ()
 export async function saveRound3Config(next: Round3Config): Promise<Round3Config> {
   const stamped: Round3Config = {
     ...next,
-    cardCount: Math.max(1, Math.min(ROUND3_PROBLEMS.length, Math.round(next.cardCount) || 16)),
+    cardCount: ROUND3_CARD_COUNT,
+    startedAt: null,
     updatedAt: Date.now(),
   };
 
   if (isSupabaseConfigured && supabase) {
     const row: RoundSettingRow = {
       id: ROUND3_CONFIG_ID,
-      title:
-        stamped.status === 'active' && stamped.startedAt
-          ? String(stamped.startedAt)
-          : 'Round 3 – Final Challenge',
+      title: 'Round 3 – Final Challenge',
       description: stamped.status,
       duration_minutes: stamped.shuffleSeed,
-      total_questions: stamped.cardCount,
+      total_questions: ROUND3_CARD_COUNT,
       updated_at: stamped.updatedAt,
     };
     const { error } = await supabase.from('round_settings').upsert(row);
@@ -203,16 +210,14 @@ export async function setRound3Status(
   hasExistingAssignments = false
 ): Promise<Round3Config> {
   const nextSeed =
-    status === 'active' && !hasExistingAssignments
+    status !== 'locked' && !hasExistingAssignments
       ? Math.floor(100000 + Math.random() * 900000)
       : current.shuffleSeed;
-  const startedAt =
-    status === 'active' ? (current.startedAt ?? Date.now()) : null;
   return saveRound3Config({
     ...current,
     status,
     shuffleSeed: nextSeed,
-    startedAt,
+    startedAt: null,
   });
 }
 
@@ -271,8 +276,8 @@ export async function claimRound3Card(
   if (!team.round3Qualified) {
     throw new Error('You have not qualified for Round 3.');
   }
-  if (config.status !== 'active') {
-    throw new Error('Round 3 has not started yet.');
+  if (config.status === 'locked') {
+    throw new Error('Round 3 is currently locked by the organizer.');
   }
 
   const assignedProblemNumber = getProblemNumberForCard(
@@ -280,10 +285,10 @@ export async function claimRound3Card(
     config.cardCount,
     config.shuffleSeed
   );
+  const assignedProblemId = formatProblemId(assignedProblemNumber);
   const createdAt = Date.now();
 
   if (isSupabaseConfigured && supabase) {
-    // Return existing assignment if this team already claimed a card
     const { data: ownExisting } = await supabase
       .from('round3_assignments')
       .select('*')
@@ -293,20 +298,35 @@ export async function claimRound3Card(
       return mapAssignmentRow(ownExisting);
     }
 
-    const { data, error } = await supabase
+    let insertRes = await supabase
       .from('round3_assignments')
       .insert({
         team_id: team.id,
         team_name: team.name,
         selected_card_number: cardNumber,
         assigned_problem_number: assignedProblemNumber,
+        assigned_problem_id: assignedProblemId,
         created_at: createdAt,
       })
       .select()
       .single<Round3AssignmentRow>();
 
-    if (error) {
-      // Check if team already has a card from race condition
+    // Backward-compatible retry if assigned_problem_id column wasn't added yet
+    if (insertRes.error && insertRes.error.message.includes('assigned_problem_id')) {
+      insertRes = await supabase
+        .from('round3_assignments')
+        .insert({
+          team_id: team.id,
+          team_name: team.name,
+          selected_card_number: cardNumber,
+          assigned_problem_number: assignedProblemNumber,
+          created_at: createdAt,
+        })
+        .select()
+        .single<Round3AssignmentRow>();
+    }
+
+    if (insertRes.error) {
       const { data: retryOwn } = await supabase
         .from('round3_assignments')
         .select('*')
@@ -314,15 +334,15 @@ export async function claimRound3Card(
         .maybeSingle<Round3AssignmentRow>();
       if (retryOwn) return mapAssignmentRow(retryOwn);
 
-      if (error.code === '23505') {
+      if (insertRes.error.code === '23505') {
         throw new Error(
           `Card #${String(cardNumber).padStart(2, '0')} was just claimed by another team. Please pick a different card.`
         );
       }
-      throw new Error(error.message);
+      throw new Error(insertRes.error.message);
     }
 
-    return mapAssignmentRow(data);
+    return mapAssignmentRow(insertRes.data);
   }
 
   const list = readLocalAssignments();
@@ -345,6 +365,7 @@ export async function claimRound3Card(
     teamName: team.name,
     selectedCardNumber: cardNumber,
     assignedProblemNumber,
+    assignedProblemId,
     createdAt,
   };
   writeLocalAssignments([...list, created]);

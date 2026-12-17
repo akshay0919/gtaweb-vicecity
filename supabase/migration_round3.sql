@@ -4,19 +4,34 @@
 
 create extension if not exists pgcrypto;
 
--- 1. Qualification flag on teams (Admin marks qualified teams)
+-- 1. Qualification flag on teams (Admin marks qualified teams from Round 2)
 alter table public.teams
   add column if not exists round3_qualified boolean not null default false;
 
--- 2. Round 3 Card & Problem Number Assignments (stores ONLY card/problem numbers, not full statements)
+-- 2. Round 3 Card & Problem ID Assignments (stores ONLY team, card #, problem ID, timestamp)
 create table if not exists public.round3_assignments (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null unique references public.teams(id) on delete cascade,
   team_name text not null,
   selected_card_number integer not null unique,
   assigned_problem_number integer not null unique,
+  assigned_problem_id text unique,
   created_at bigint not null default (extract(epoch from now()) * 1000)::bigint
 );
+
+alter table public.round3_assignments
+  add column if not exists assigned_problem_id text;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'round3_assignments_assigned_problem_id_key'
+  ) then
+    alter table public.round3_assignments
+      add constraint round3_assignments_assigned_problem_id_key unique (assigned_problem_id);
+  end if;
+end $$;
 
 grant usage on schema public to anon, authenticated;
 grant select, insert, delete on table public.round3_assignments to anon, authenticated;
@@ -60,10 +75,8 @@ begin
   end if;
 end $$;
 
--- 3. Round 3 state & configurable card count stored cleanly in round_settings
--- description = 'locked' | 'unlocked' | 'active'
--- duration_minutes = random permutation seed
--- total_questions = configurable number of cards (default 16)
+-- 3. Round 3 state stored in round_settings (15 cards)
 insert into public.round_settings (id, title, description, duration_minutes, total_questions)
-values ('round3_config', 'Round 3 – Final Challenge', 'locked', 202601, 16)
-on conflict (id) do nothing;
+values ('round3_config', 'Round 3 – Final Challenge', 'unlocked', 202601, 15)
+on conflict (id) do update
+  set total_questions = 15;
