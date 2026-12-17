@@ -1,281 +1,337 @@
-import React, { useState } from 'react';
-import { AlertCircle, RotateCcw, Undo2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  HelpCircle,
+  Lock,
+  Play,
+  RotateCcw,
+  Terminal,
+  Unlock,
+} from 'lucide-react';
+import {
+  evaluateMission6SpeedRun,
+  MISSION6_HINTS,
+  type SpeedRunTestSummary,
+  validateMission6HintChallenge,
+} from '../../data/round2AnswerKey';
+import { loadMissionDraft, saveMissionDraft } from '../../services/teamService';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
+  teamId: string;
   initialAnswer?: unknown;
   alreadyCompleted: boolean;
   onComplete: (answer: unknown, score?: number) => Promise<void>;
 }
 
-interface GraphNode {
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-}
+const STARTER_CODE = `def speedRun(arr):
+    # Write your code here
+    `;
 
-interface GraphEdge {
-  from: string;
-  to: string;
-  cost: number;
-  blocked?: boolean;
-}
-
-const NODES: GraphNode[] = [
-  { id: 'A', label: 'Garage (Start)', x: 80, y: 170 },
-  { id: 'B', label: 'Neon Alley', x: 230, y: 80 },
-  { id: 'C', label: 'Bay Tunnel', x: 230, y: 260 },
-  { id: 'D', label: 'Starfish Bridge', x: 400, y: 170 },
-  { id: 'E', label: 'Prawn Plaza', x: 540, y: 80 },
-  { id: 'F', label: 'Port Gate', x: 540, y: 260 },
-  { id: 'G', label: 'Vice Docks (Exit)', x: 670, y: 170 },
-];
-
-const EDGES: GraphEdge[] = [
-  { from: 'A', to: 'B', cost: 4 },
-  { from: 'A', to: 'C', cost: 6 },
-  { from: 'B', to: 'C', cost: 2, blocked: true },
-  { from: 'B', to: 'D', cost: 5 },
-  { from: 'B', to: 'E', cost: 8 },
-  { from: 'C', to: 'D', cost: 5 },
-  { from: 'C', to: 'F', cost: 9 },
-  { from: 'D', to: 'E', cost: 2 },
-  { from: 'D', to: 'F', cost: 7 },
-  { from: 'E', to: 'F', cost: 2, blocked: true },
-  { from: 'E', to: 'G', cost: 4 },
-  { from: 'F', to: 'G', cost: 3 },
-];
-
-// Optimal shortest path: A -> B (4) -> D (5) -> E (2) -> G (4) = 15
-const OPTIMAL_COST = 15;
-
-function findEdge(u: string, v: string): GraphEdge | undefined {
-  return EDGES.find(
-    (e) => ((e.from === u && e.to === v) || (e.from === v && e.to === u)) && !e.blocked
-  );
-}
-
-function computePathCost(path: string[]): number {
-  let total = 0;
-  for (let i = 0; i < path.length - 1; i++) {
-    const edge = findEdge(path[i], path[i + 1]);
-    if (edge) total += edge.cost;
-  }
-  return total;
+interface Mission6Draft {
+  code: string;
+  hint1Input: string;
+  hint2Input: string;
+  unlockedHints: { hint1?: string; hint2?: string };
 }
 
 export const Mission6EscapeGarage: React.FC<MissionProps> = ({
+  teamId,
   initialAnswer,
   alreadyCompleted,
   onComplete,
 }) => {
-  const saved = (initialAnswer as { path?: string[] } | null) ?? {};
-  const [path, setPath] = useState<string[]>(saved.path?.length ? saved.path : ['A']);
+  const saved =
+    (initialAnswer as {
+      code?: string;
+      hintsUnlocked?: string[];
+    } | null) ?? {};
+
+  const draft = loadMissionDraft<Mission6Draft>(teamId, 'mission6');
+
+  const [code, setCode] = useState<string>(saved.code ?? draft?.code ?? STARTER_CODE);
+  const [hint1Input, setHint1Input] = useState<string>(draft?.hint1Input ?? '');
+  const [hint2Input, setHint2Input] = useState<string>(draft?.hint2Input ?? '');
+  const [unlockedHints, setUnlockedHints] = useState<{ hint1?: string; hint2?: string }>(() => ({
+    hint1:
+      draft?.unlockedHints?.hint1 ??
+      (saved.hintsUnlocked?.includes('hint1') ? MISSION6_HINTS.hint1.hintText : undefined),
+    hint2:
+      draft?.unlockedHints?.hint2 ??
+      (saved.hintsUnlocked?.includes('hint2') ? MISSION6_HINTS.hint2.hintText : undefined),
+  }));
+  const [hintErrors, setHintErrors] = useState<{ hint1?: string; hint2?: string }>({});
+  const [testSummary, setTestSummary] = useState<SpeedRunTestSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const current = path[path.length - 1];
-  const totalCost = computePathCost(path);
-  const reachedExit = current === 'G';
+  useEffect(() => {
+    saveMissionDraft(teamId, 'mission6', {
+      code,
+      hint1Input,
+      hint2Input,
+      unlockedHints,
+    });
+  }, [teamId, code, hint1Input, hint2Input, unlockedHints]);
 
-  const handleNodeClick = (nodeId: string) => {
+  const handleRunExamples = () => {
+    const res = evaluateMission6SpeedRun(code, false);
+    setTestSummary(res);
     setError(null);
-    if (nodeId === current) return;
-    if (reachedExit) {
+    if (res.passed) {
+      soundEngine.playClick();
+    } else {
       soundEngine.playError();
-      setError('You already reached Vice Docks! Undo or Reset to test another route.');
-      return;
     }
+  };
 
-    const edge = findEdge(current, nodeId);
-    if (!edge) {
+  const handleUnlockHint = (key: 'hint1' | 'hint2') => {
+    const val = key === 'hint1' ? hint1Input : hint2Input;
+    const res = validateMission6HintChallenge(key, val);
+    if (!res.valid || !res.hintText) {
       soundEngine.playError();
-      setError(`No clear open road directly from ${current} to ${nodeId} (check police roadblocks).`);
-      return;
-    }
-
-    if (path.includes(nodeId)) {
-      soundEngine.playError();
-      setError('Avoid looping back through an already visited intersection.');
+      setHintErrors((prev) => ({ ...prev, [key]: res.message }));
       return;
     }
 
     soundEngine.playClick();
-    setPath((prev) => [...prev, nodeId]);
+    setHintErrors((prev) => ({ ...prev, [key]: undefined }));
+    setUnlockedHints((prev) => ({ ...prev, [key]: res.hintText }));
   };
 
   const handleSubmit = async () => {
-    if (!reachedExit) {
+    const res = evaluateMission6SpeedRun(code, true);
+    setTestSummary(res);
+
+    if (!res.passed) {
       soundEngine.playError();
-      setError('Your escape route must end at Vice Docks (G).');
-      return;
-    }
-    if (totalCost > OPTIMAL_COST) {
-      soundEngine.playError();
-      setError(`Route takes ${totalCost} mins — VCPD will intercept you! Find the shorter ${OPTIMAL_COST}-min route.`);
+      setError(res.message);
       return;
     }
 
+    setError(null);
     setSubmitting(true);
     try {
-      await onComplete({ path, cost: totalCost }, 100);
+      const hintList = [
+        unlockedHints.hint1 ? 'hint1' : null,
+        unlockedHints.hint2 ? 'hint2' : null,
+      ].filter(Boolean);
+      await onComplete(
+        {
+          code: code.trim(),
+          testsPassed: `3/3 examples + ${res.hiddenPassedCount}/${res.hiddenTotalCount} hidden`,
+          hintsUnlocked: hintList,
+        },
+        100
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="space-y-5">
-      {/* Interactive Route Graph */}
-      <div className="rounded-2xl bg-[#070312] border border-[#ff7b00]/40 p-4 overflow-x-auto">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3 text-xs font-mono-tech">
-          <div className="flex items-center gap-4">
-            <span className="text-[#00f5d4]">
-              Current Route: {path.join(' → ')}
-            </span>
-            <span className="text-[#ffd166] font-bold">Total Time: {totalCost} mins</span>
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Examples Table & Constraints */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="rounded-2xl bg-black/50 border border-[#ff7b00]/40 overflow-hidden">
+            <div className="grid grid-cols-12 px-4 py-2.5 bg-white/5 border-b border-white/10 text-[11px] font-mono-tech uppercase tracking-wider text-white/60">
+              <span className="col-span-8">Example input</span>
+              <span className="col-span-4 text-right">Expected output</span>
+            </div>
+            <div className="divide-y divide-white/10 font-mono-tech text-xs">
+              <div className="grid grid-cols-12 px-4 py-2.5 text-white/90">
+                <span className="col-span-8 text-[#00f5d4]">[1, 1, 0, 1, 1, 1, 0, 1]</span>
+                <span className="col-span-4 text-right font-bold text-[#ffd166]">3</span>
+              </div>
+              <div className="grid grid-cols-12 px-4 py-2.5 text-white/90">
+                <span className="col-span-8 text-[#00f5d4]">[1, 1, 1, 1, 0, 1]</span>
+                <span className="col-span-4 text-right font-bold text-[#ffd166]">4</span>
+              </div>
+              <div className="grid grid-cols-12 px-4 py-2.5 text-white/90">
+                <span className="col-span-8 text-[#00f5d4]">[0, 0, 0]</span>
+                <span className="col-span-4 text-right font-bold text-[#ffd166]">0</span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (path.length > 1) {
-                  soundEngine.playClick();
-                  setError(null);
-                  setPath((p) => p.slice(0, -1));
-                }
-              }}
-              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white flex items-center gap-1 cursor-pointer"
-            >
-              <Undo2 className="w-3.5 h-3.5" /> Undo
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setError(null);
-                setPath(['A']);
-              }}
-              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
-            </button>
+          <div className="rounded-2xl bg-black/50 border border-white/15 p-4 text-xs text-white/80 space-y-1.5 leading-relaxed">
+            <div className="font-mono-tech uppercase tracking-widest text-[#ffb366]">
+              Constraints & Rules
+            </div>
+            <p>
+              • <code className="text-[#00f5d4]">1 ≤ len(arr) ≤ 10,000</code>; each element is{' '}
+              <code className="text-[#00f5d4]">0</code> or <code className="text-[#00f5d4]">1</code>.
+            </p>
+            <p>
+              • Expected time complexity: <code className="text-[#ffd166]">O(N)</code>.
+            </p>
+            <p>
+              • <strong>Return</strong> an integer, not a printed message.
+            </p>
           </div>
         </div>
 
-        <svg viewBox="0 0 750 340" className="w-full min-w-[540px] h-auto select-none">
-          {/* Edges */}
-          {EDGES.map((edge, idx) => {
-            const n1 = NODES.find((n) => n.id === edge.from)!;
-            const n2 = NODES.find((n) => n.id === edge.to)!;
-            const mx = (n1.x + n2.x) / 2;
-            const my = (n1.y + n2.y) / 2;
-
-            const inPath = path.some(
-              (_id, i) =>
-                i < path.length - 1 &&
-                ((path[i] === edge.from && path[i + 1] === edge.to) ||
-                  (path[i] === edge.to && path[i + 1] === edge.from))
-            );
-
-            return (
-              <g key={idx}>
-                <line
-                  x1={n1.x}
-                  y1={n1.y}
-                  x2={n2.x}
-                  y2={n2.y}
-                  stroke={
-                    edge.blocked
-                      ? '#ef4444'
-                      : inPath
-                        ? '#00f5d4'
-                        : 'rgba(255,255,255,0.2)'
-                  }
-                  strokeWidth={inPath ? 5 : 3}
-                  strokeDasharray={edge.blocked ? '6 6' : undefined}
-                />
-                <circle
-                  cx={mx}
-                  cy={my}
-                  r="13"
-                  fill={edge.blocked ? '#450a0a' : '#120826'}
-                  stroke={edge.blocked ? '#ef4444' : inPath ? '#00f5d4' : '#ff7b00'}
-                  strokeWidth="1.5"
-                />
-                <text
-                  x={mx}
-                  y={my + 4}
-                  textAnchor="middle"
-                  fill={edge.blocked ? '#fca5a5' : '#ffffff'}
-                  fontSize="11"
-                  fontWeight="700"
-                  fontFamily="monospace"
-                >
-                  {edge.blocked ? 'X' : edge.cost}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Clickable Nodes */}
-          {NODES.map((node) => {
-            const isCurrent = node.id === current;
-            const isVisited = path.includes(node.id);
-            const isReachable = !reachedExit && Boolean(findEdge(current, node.id)) && !isVisited;
-
-            return (
-              <g
-                key={node.id}
-                transform={`translate(${node.x}, ${node.y})`}
-                onClick={() => handleNodeClick(node.id)}
-                className="cursor-pointer"
+        {/* Right: Python 3 Editor & Runner */}
+        <div className="lg:col-span-7 rounded-2xl bg-[#070312] border border-[#ff7b00]/45 p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tech">
+            <span className="flex items-center gap-2 text-[#ffb366]">
+              <Terminal className="w-4 h-4" />
+              speed_run.py (Python 3)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setError(null);
+                  setTestSummary(null);
+                  setCode(STARTER_CODE);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 cursor-pointer"
               >
-                <circle
-                  r={isCurrent ? 25 : 21}
-                  fill={
-                    node.id === 'G'
-                      ? '#ff2a85'
-                      : isCurrent
-                        ? '#00f5d4'
-                        : isVisited
-                          ? '#9d4edd'
-                          : '#1c0f36'
-                  }
-                  stroke={
-                    isReachable
-                      ? '#ffd166'
-                      : isCurrent
-                        ? '#ffffff'
-                        : 'rgba(255,255,255,0.4)'
-                  }
-                  strokeWidth={isReachable ? 3 : 2}
-                />
-                <text
-                  y="5"
-                  textAnchor="middle"
-                  fill={isCurrent ? '#090414' : '#ffffff'}
-                  fontSize="14"
-                  fontWeight="800"
-                  fontFamily="monospace"
-                >
-                  {node.id}
-                </text>
-                <text
-                  y="39"
-                  textAnchor="middle"
-                  fill="rgba(255,255,255,0.75)"
-                  fontSize="11"
-                  fontWeight="600"
-                >
-                  {node.label}
-                </text>
-              </g>
+                <RotateCcw className="w-3.5 h-3.5" /> Reset
+              </button>
+              <button
+                type="button"
+                onClick={handleRunExamples}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00f5d4]/20 border border-[#00f5d4]/50 text-[#00f5d4] hover:bg-[#00f5d4]/30 cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" /> Run Examples
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            value={code}
+            onChange={(e) => {
+              setError(null);
+              setCode(e.target.value);
+            }}
+            rows={10}
+            spellCheck={false}
+            className="w-full p-4 rounded-xl bg-black/75 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#ff7b00] leading-relaxed"
+          />
+
+          {testSummary && (
+            <div className="space-y-2">
+              {testSummary.exampleResults.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {testSummary.exampleResults.map((r, i) => (
+                    <div
+                      key={i}
+                      className={`p-2.5 rounded-xl border text-[11px] font-mono-tech ${
+                        r.ok
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                          : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                      }`}
+                    >
+                      <div className="truncate text-white/75">{r.inputLabel}</div>
+                      <div className="mt-1">
+                        Expected: <strong>{r.expected}</strong> • Got: <strong>{r.actual}</strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div
+                className={`px-3.5 py-2.5 rounded-xl border text-xs font-mono-tech ${
+                  testSummary.passed
+                    ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                    : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                }`}
+              >
+                {testSummary.message}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Two Optional Independent Hint-Unlock Challenges */}
+      <div className="rounded-2xl bg-black/45 border border-white/15 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#00f5d4]">
+            <HelpCircle className="w-4 h-4" />
+            <span>Optional Hint Unlock Challenges (Predict Output Manually)</span>
+          </div>
+          <span className="text-[11px] text-white/55">
+            No progress penalty • Solve without executing hint code
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {(['hint1', 'hint2'] as const).map((key) => {
+            const spec = MISSION6_HINTS[key];
+            const unlockedText = unlockedHints[key];
+            const hintErr = hintErrors[key];
+            const val = key === 'hint1' ? hint1Input : hint2Input;
+
+            return (
+              <div
+                key={key}
+                className={`rounded-2xl p-4 border space-y-3 ${
+                  unlockedText
+                    ? 'bg-emerald-950/20 border-emerald-400/45'
+                    : 'bg-[#070312] border-white/15'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono-tech font-bold text-[#ffd166]">
+                    {spec.title} ({spec.difficulty})
+                  </span>
+                  {unlockedText ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech text-emerald-300">
+                      <Unlock className="w-3 h-3" /> Unlocked
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono-tech text-white/50">
+                      <Lock className="w-3 h-3" /> Locked
+                    </span>
+                  )}
+                </div>
+
+                <pre className="p-3 rounded-xl bg-black/70 border border-white/10 font-mono-tech text-xs text-cyan-200 overflow-x-auto leading-relaxed">
+                  <code>{spec.code}</code>
+                </pre>
+
+                {unlockedText ? (
+                  <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-100 leading-relaxed">
+                    <strong className="text-emerald-300 uppercase font-mono-tech block mb-0.5">
+                      Authorized Hint:
+                    </strong>
+                    {unlockedText}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) => {
+                          setHintErrors((prev) => ({ ...prev, [key]: undefined }));
+                          if (key === 'hint1') setHint1Input(e.target.value);
+                          else setHint2Input(e.target.value);
+                        }}
+                        placeholder="Predicted exact output..."
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-xs focus:outline-none focus:border-[#00f5d4]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleUnlockHint(key)}
+                        className="px-3.5 py-2 rounded-xl bg-[#00f5d4]/20 hover:bg-[#00f5d4]/30 border border-[#00f5d4]/45 text-xs font-mono-tech font-bold text-[#00f5d4] cursor-pointer"
+                      >
+                        Unlock Hint
+                      </button>
+                    </div>
+                    {hintErr && <p className="text-xs text-rose-300">{hintErr}</p>}
+                  </div>
+                )}
+              </div>
             );
           })}
-        </svg>
+        </div>
       </div>
 
       {error && (
@@ -285,23 +341,21 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <p className="text-xs text-white/60">
-          Red dashed lines (<span className="text-rose-400 font-bold">X</span>) are VCPD police
-          barricades. Click glowing yellow-ringed nodes to move forward.
-        </p>
-
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={handleSubmit}
           disabled={submitting}
-          className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
+          className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60 flex items-center gap-2"
         >
-          {submitting
-            ? 'DISPATCHING...'
-            : alreadyCompleted
-              ? 'RE-SUBMIT ROUTE'
-              : 'LOCK ESCAPE ROUTE'}
+          <CheckCircle2 className="w-5 h-5" />
+          <span>
+            {submitting
+              ? 'VERIFYING...'
+              : alreadyCompleted
+                ? 'RE-SUBMIT SOLUTION'
+                : 'SUBMIT SPEED RUN'}
+          </span>
         </button>
       </div>
     </div>

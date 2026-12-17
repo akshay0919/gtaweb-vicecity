@@ -1,134 +1,121 @@
-import React, { useState, useEffect } from 'react';
-import { AlertCircle, CheckCircle2, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertCircle, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { validateMission5Solution } from '../../data/round2AnswerKey';
 import { soundEngine } from '../../utils/sound';
-import { loadMissionDraft, saveMissionDraft } from '../../services/teamService';
 
 interface MissionProps {
-  teamId: string;
   initialAnswer?: unknown;
   alreadyCompleted: boolean;
   onComplete: (answer: unknown, score?: number) => Promise<void>;
 }
 
-const RUBRIC_CHECKS = [
-  { id: 'role', label: 'Defines AI Role / Persona (e.g., Senior Architect)', regex: /\b(act as|role|architect|engineer|developer|expert)\b/i },
-  { id: 'modules', label: 'Mentions Core Modules (Auth, Attendance, Grades, Courses)', regex: /\b(auth|login|attendance|grade|course|student|faculty|admin|role)\b/i },
-  { id: 'stack', label: 'Specifies Tech Stack or Database Schema', regex: /\b(react|node|sql|postgres|mongo|supabase|api|rest|schema|database|table)\b/i },
-  { id: 'constraints', label: 'Includes Validation, Security, or Output Format', regex: /\b(validat|security|error|responsive|json|format|constraint|clean|test)\b/i },
+const VAULT_CLUES = [
+  'All four digits are different.',
+  'The second digit is twice the fourth digit.',
+  'The third digit is one greater than the first digit.',
+  'The sum of the first and fourth digits is 7.',
+  'The sum of all four digits is 18.',
 ];
 
 export const Mission5AIStudio: React.FC<MissionProps> = ({
-  teamId,
   initialAnswer,
   alreadyCompleted,
   onComplete,
 }) => {
-  const saved = (initialAnswer as { prompt?: string } | null) ?? {};
-  const [promptText, setPromptText] = useState<string>(() => {
-    if (saved.prompt) return saved.prompt;
-    return loadMissionDraft<string>(teamId, 'mission5') ?? '';
-  });
+  const saved = (initialAnswer as { passcode?: string } | null) ?? {};
+  const [passcode, setPasscode] = useState<string>(saved.passcode ?? '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Autosave draft on change
-  useEffect(() => {
-    saveMissionDraft(teamId, 'mission5', promptText);
-  }, [teamId, promptText]);
-
-  const wordCount = promptText.trim() ? promptText.trim().split(/\s+/).length : 0;
-  const matchedChecks = RUBRIC_CHECKS.filter((c) => c.regex.test(promptText));
-
   const handleSubmit = async () => {
-    if (promptText.trim().length < 60) {
+    const check = validateMission5Solution(passcode);
+    if (!check.valid) {
       soundEngine.playError();
-      setError('Write a detailed engineering prompt (at least 60 characters) for evaluation.');
+      setError(check.message);
       return;
     }
 
+    setError(null);
     setSubmitting(true);
     try {
-      await onComplete(
-        {
-          prompt: promptText.trim(),
-          wordCount,
-          rubricHits: matchedChecks.map((c) => c.id),
-        },
-        100
-      );
+      await onComplete({ passcode: passcode.trim() }, 100);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <div className="lg:col-span-8 space-y-3">
-        <div className="rounded-2xl bg-black/50 border border-[#ff2a85]/40 p-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono-tech uppercase tracking-widest text-[#ff2a85] flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              Prompt Target: Student Management System
-            </span>
-            <span className="text-xs font-mono-tech text-white/60">
-              {promptText.length} chars • {wordCount} words • Autosaved
-            </span>
-          </div>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Left: Intelligence Report */}
+      <div className="lg:col-span-7 rounded-2xl bg-black/50 border border-[#ff2a85]/40 p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#ff85bc]">
+            <ShieldCheck className="w-4 h-4" />
+            Intelligence Reports — 4-Digit Vault Lock
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[11px] font-mono-tech text-white/65">
+            No Hints Available
+          </span>
+        </div>
 
-          <textarea
-            value={promptText}
-            onChange={(e) => {
-              setError(null);
-              setPromptText(e.target.value);
-            }}
-            rows={10}
-            placeholder="Write a structured, high-precision prompt instructing an AI to generate a production-ready Student Management System..."
-            className="w-full p-4 rounded-xl bg-[#070312] border border-white/15 text-sm text-white placeholder-white/35 focus:outline-none focus:border-[#ff2a85] leading-relaxed"
-          />
+        <ul className="space-y-2.5">
+          {VAULT_CLUES.map((clue, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-3 p-3 rounded-xl bg-[#070312] border border-white/10 text-sm text-white/90"
+            >
+              <span className="px-2 py-0.5 rounded bg-[#ff2a85]/20 border border-[#ff2a85]/45 font-mono-tech text-xs font-bold text-[#ff85bc] shrink-0">
+                0{idx + 1}
+              </span>
+              <span>{clue}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Right: Vault Keypad Input */}
+      <div className="lg:col-span-5 rounded-2xl bg-black/50 border border-white/15 p-5 space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-[#ff2a85]/20 border border-[#ff2a85]/50 flex items-center justify-center text-[#ff85bc]">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div>
+            <h4 className="font-display text-2xl tracking-wider text-white leading-none">
+              Enter Vault Passcode
+            </h4>
+            <p className="text-xs text-white/60 mt-1">
+              Submit the unique four-digit passcode.
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-mono-tech uppercase tracking-wider text-white/65 mb-2">
+            4-Digit Passcode
+          </label>
+          <div className="relative">
+            <KeyRound className="w-4 h-4 text-[#ffd166] absolute left-3.5 top-4" />
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={passcode}
+              onChange={(e) => {
+                setError(null);
+                setPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
+              }}
+              placeholder="_ _ _ _"
+              className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#ff2a85]"
+            />
+          </div>
         </div>
 
         {error && (
-          <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-sm">
+          <div className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
             <span>{error}</span>
           </div>
         )}
-      </div>
-
-      {/* Prompt Quality Checklist */}
-      <div className="lg:col-span-4 flex flex-col justify-between gap-4">
-        <div className="rounded-2xl bg-black/45 border border-white/10 p-4 space-y-3">
-          <h4 className="font-display text-2xl tracking-wider text-white">
-            Judge Evaluation Rubric
-          </h4>
-          <p className="text-xs text-white/65">
-            Your prompt is saved directly to Supabase for manual judge scoring. Strong prompts
-            cover:
-          </p>
-
-          <div className="space-y-2.5 pt-1">
-            {RUBRIC_CHECKS.map((item) => {
-              const hit = item.regex.test(promptText);
-              return (
-                <div
-                  key={item.id}
-                  className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs transition ${
-                    hit
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                      : 'bg-white/5 border-white/10 text-white/60'
-                  }`}
-                >
-                  <CheckCircle2
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      hit ? 'text-emerald-400' : 'text-white/25'
-                    }`}
-                  />
-                  <span>{item.label}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
 
         <button
           type="button"
@@ -137,10 +124,10 @@ export const Mission5AIStudio: React.FC<MissionProps> = ({
           className="w-full vice-btn-primary py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
         >
           {submitting
-            ? 'SAVING PROMPT...'
+            ? 'VERIFYING...'
             : alreadyCompleted
-              ? 'UPDATE PROMPT'
-              : 'SUBMIT TO AI STUDIO'}
+              ? 'RE-SUBMIT PASSCODE'
+              : 'CRACK VAULT'}
         </button>
       </div>
     </div>

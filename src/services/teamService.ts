@@ -692,20 +692,30 @@ export function seedDemoTeamsIfEmpty(): void {
       manualScore: 85,
       missions: {
         ...createEmptyMissions(),
-        mission1: { completed: true, score: 100, submittedAt: now - 4900000, answer: { py: 'B', java: 'C', c: 'A' } },
-        mission2: { completed: true, score: 100, submittedAt: now - 4400000, answer: { seq: 189, pattern: 'C' } },
-        mission3: { completed: true, score: 100, submittedAt: now - 3900000, answer: { guards: 3, carColor: 'Pink', bagColor: 'Cyan', plate: 'VICE-84' } },
-        mission4: { completed: true, score: 100, submittedAt: now - 3000000, answer: { palindrome: 'passed', prime: 'passed', reverse: 'passed' } },
+        mission1: {
+          completed: true,
+          score: 100,
+          submittedAt: now - 4900000,
+          answer: {
+            code: 'total = 0\nfor i in range(1, 6):\n    total = total + i\nprint(total)',
+            output: '15',
+          },
+        },
+        mission2: { completed: true, score: 100, submittedAt: now - 4400000, answer: { option: 'C', output: '14 5' } },
+        mission3: { completed: true, score: 100, submittedAt: now - 3900000, answer: { blank1: 'n + 1', blank2: 'i % 2 == 0', blank3: 'total' } },
+        mission4: {
+          completed: true,
+          score: 100,
+          submittedAt: now - 3000000,
+          answer: { challenge1: '48', challenge2: 'I', challenge3: '30', fragments: ['03 – 12', '15 – 21', '04'], finalWord: 'CLOUD' },
+        },
         mission5: {
           completed: true,
           score: 100,
           submittedAt: now - 2100000,
-          answer: {
-            prompt:
-              'Act as a Principal Full-Stack Architect. Design a Student Management System with Role-Based Auth (Admin, Faculty, Student), PostgreSQL schema for courses/attendance/grades, REST API endpoints with Zod validation, and responsive React dashboard.',
-          },
+          answer: { passcode: '4653' },
         },
-        mission7: { completed: true, score: 100, submittedAt: now - 1400000, answer: { binary: 'VICE', ascii: 'CITY', morse: 'HEIST', caesar: 'VAULT' } },
+        mission7: { completed: true, score: 100, submittedAt: now - 1400000, answer: { passcode: '5423', hintUsed: false } },
       },
     },
     demo_team_2: {
@@ -719,15 +729,32 @@ export function seedDemoTeamsIfEmpty(): void {
       manualScore: 0,
       missions: {
         ...createEmptyMissions(),
-        mission1: { completed: true, score: 100, submittedAt: now - 2800000, answer: { py: 'B', java: 'C', c: 'A' } },
-        mission3: { completed: true, score: 100, submittedAt: now - 2200000, answer: { guards: 3, carColor: 'Pink', bagColor: 'Cyan', plate: 'VICE-84' } },
+        mission1: {
+          completed: true,
+          score: 100,
+          submittedAt: now - 2800000,
+          answer: {
+            code: 'total = 0\nfor i in range(1, 6):\n    total = total + i\nprint(total)',
+            output: '15',
+          },
+        },
+        mission3: { completed: true, score: 100, submittedAt: now - 2200000, answer: { blank1: 'n + 1', blank2: 'i % 2 == 0', blank3: 'total' } },
         mission5: {
           completed: true,
           score: 100,
           submittedAt: now - 1700000,
-          answer: { prompt: 'Build a Student Management System with login, attendance tracker, GPA calculator, and dark mode UI.' },
+          answer: { passcode: '4653' },
         },
-        mission6: { completed: true, score: 100, submittedAt: now - 1100000, answer: { path: ['A', 'B', 'D', 'E', 'G'], cost: 15 } },
+        mission6: {
+          completed: true,
+          score: 100,
+          submittedAt: now - 1100000,
+          answer: {
+            code: 'def speedRun(arr):\n    count = 0\n    maximum = 0\n    for i in arr:\n        if i == 1:\n            count += 1\n            maximum = max(maximum, count)\n        else:\n            count = 0\n    return maximum',
+            testsPassed: '3/3 examples + 7/7 hidden',
+            hintsUnlocked: [],
+          },
+        },
       },
     },
   };

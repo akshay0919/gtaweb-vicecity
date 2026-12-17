@@ -14,6 +14,7 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
+import { ADMIN_MISSION_KEYS, verifyTeamMissionAgainstKey } from '../../data/round2AnswerKey';
 import { BUILDINGS } from '../../data/missions';
 import { useServerRoundCountdown } from '../../hooks/useCountdown';
 import {
@@ -158,18 +159,20 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
       'Total Combined Score',
       'Submitted',
       'Submission Time',
-      'AI Studio Prompt (M5)',
-      'Observation Answer (M3)',
-      'Coding Answer (M4)',
+      'M1 Glitch in the System',
+      'M2 The Insider',
+      'M3 Missing Blueprint',
+      'M4 Decode the Evidence',
+      'M5 Crack the Vault',
+      'M6 Speed Run',
+      'M7 The Hidden Evidence',
+      'M8 The Final Protocol',
     ];
     const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
 
     const rows = rankedTeams.map((t, idx) => {
-      const promptAns =
-        (t.missions?.mission5?.answer as { prompt?: string } | null)?.prompt ?? '';
-      const obsAns = formatAnswerPreview(t.missions?.mission3?.answer);
-      const codeAns = formatAnswerPreview(t.missions?.mission4?.answer);
       const total = t.progress + (t.manualScore || 0);
+      const m = t.missions ?? {};
       return [
         idx + 1,
         t.name,
@@ -179,9 +182,14 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
         total,
         t.submitted ? 'Yes' : 'No',
         t.submittedAt ? new Date(t.submittedAt).toISOString() : 'In Progress',
-        promptAns,
-        obsAns,
-        codeAns,
+        formatAnswerPreview(m.mission1?.answer),
+        formatAnswerPreview(m.mission2?.answer),
+        formatAnswerPreview(m.mission3?.answer),
+        formatAnswerPreview(m.mission4?.answer),
+        formatAnswerPreview(m.mission5?.answer),
+        formatAnswerPreview(m.mission6?.answer),
+        formatAnswerPreview(m.mission7?.answer),
+        formatAnswerPreview(m.mission8?.answer),
       ]
         .map(escapeCsv)
         .join(',');
@@ -587,10 +595,10 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
             <div className="rounded-2xl bg-black/50 border border-[#ffd166]/40 p-4 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h3 className="font-display text-2xl text-[#ffd166]">
-                  Manual Judge Evaluation (AI Prompt / Code Review)
+                  Manual Judge Evaluation (Evaluator Verification)
                 </h3>
                 <p className="text-xs text-white/65">
-                  Award 0–100 manual points based on Mission 5 Prompt quality & coding clarity.
+                  Optional manual judge adjustment (0–100) for evaluator review or tie resolution.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -616,29 +624,47 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {BUILDINGS.filter((b) => b.id !== 'vault').map((b) => {
-                const entry = inspectedTeam.missions?.[b.id as MissionId];
+                const mId = b.id as MissionId;
+                const entry = inspectedTeam.missions?.[mId];
+                const keyStatus = verifyTeamMissionAgainstKey(mId, entry?.answer);
                 return (
                   <div
                     key={b.id}
-                    className={`rounded-2xl p-4 border ${
+                    className={`rounded-2xl p-4 border space-y-2 ${
                       entry?.completed
                         ? 'bg-black/45 border-emerald-400/35'
-                        : 'bg-black/25 border-white/10 opacity-65'
+                        : 'bg-black/25 border-white/10 opacity-75'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-xl text-white tracking-wider">
-                        M{b.number}: {b.buildingName} ({b.category})
+                        M{b.number}: {b.missionTitle} ({b.buildingName})
                       </span>
-                      <span
-                        className={`text-[10px] font-mono-tech px-2 py-0.5 rounded-full ${
-                          entry?.completed
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-white/10 text-white/50'
-                        }`}
-                      >
-                        {entry?.completed ? 'DONE' : 'PENDING'}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`text-[10px] font-mono-tech px-2 py-0.5 rounded-full border ${
+                            keyStatus === 'VERIFIED'
+                              ? 'bg-[#00f5d4]/15 border-[#00f5d4]/45 text-[#00f5d4]'
+                              : keyStatus === 'MISMATCH'
+                                ? 'bg-rose-500/15 border-rose-400/45 text-rose-300'
+                                : 'bg-white/5 border-white/10 text-white/45'
+                          }`}
+                        >
+                          {keyStatus}
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono-tech px-2 py-0.5 rounded-full ${
+                            entry?.completed
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-white/10 text-white/50'
+                          }`}
+                        >
+                          {entry?.completed ? 'DONE (+12.5%)' : 'PENDING'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-[11px] font-mono-tech text-[#ffd166]/85">
+                      Answer Key: {ADMIN_MISSION_KEYS[mId]}
                     </div>
                     <pre className="p-3 rounded-xl bg-[#060210] border border-white/10 text-xs font-mono-tech text-white/80 whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
                       {formatAnswerPreview(entry?.answer)}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { AlertCircle, RotateCcw, Terminal } from 'lucide-react';
+import { validateMission1Solution } from '../../data/round2AnswerKey';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
@@ -8,165 +9,98 @@ interface MissionProps {
   onComplete: (answer: unknown, score?: number) => Promise<void>;
 }
 
-interface DebugChallenge {
-  id: 'py' | 'java' | 'c';
-  language: string;
-  code: string;
-  question: string;
-  options: { key: string; label: string }[];
-  correct: string;
-}
-
-const CHALLENGES: DebugChallenge[] = [
-  {
-    id: 'py',
-    language: 'Python 3',
-    code: `def calc_vault_sum(n):
-    total = 0
-    for i in range(1, n):
-        total += i
-    return total
-
-# Expected calc_vault_sum(5) -> 15 (1+2+3+4+5)`,
-    question: 'Why does calc_vault_sum(5) return 10 instead of 15?',
-    options: [
-      { key: 'A', label: 'total should start at 1 instead of 0' },
-      { key: 'B', label: 'range(1, n) excludes n; it must be range(1, n + 1)' },
-      { key: 'C', label: '+= operator cannot be used inside a for loop' },
-    ],
-    correct: 'B',
-  },
-  {
-    id: 'java',
-    language: 'Java',
-    code: `String badge = new String("VICE");
-if (badge == "VICE") {
-    System.out.println("ACCESS GRANTED");
-} else {
-    System.out.println("DENIED");
-}`,
-    question: 'Why does this Java check print "DENIED" even though badge holds "VICE"?',
-    options: [
-      { key: 'A', label: 'String variables cannot be declared with new String()' },
-      { key: 'B', label: 'System.out.println requires single quotes' },
-      { key: 'C', label: '== compares object references; use badge.equals("VICE")' },
-    ],
-    correct: 'C',
-  },
-  {
-    id: 'c',
-    language: 'C',
-    code: `#include <stdio.h>
-int main() {
-    int code = 7;
-    if (code = 10) {
-        printf("UNLOCKED");
-    }
-    return 0;
-}`,
-    question: 'What is the bug inside the if condition in C?',
-    options: [
-      { key: 'A', label: 'Uses assignment (=) instead of equality comparison (==)' },
-      { key: 'B', label: 'int main() cannot return 0 in C' },
-      { key: 'C', label: 'printf needs &code to print strings' },
-    ],
-    correct: 'A',
-  },
-];
+const CORRUPTED_CODE = `total = 0
+for i in range(1, 6)
+    total = total + i
+print(totall)`;
 
 export const Mission1PoliceHQ: React.FC<MissionProps> = ({
   initialAnswer,
   alreadyCompleted,
   onComplete,
 }) => {
-  const saved = (initialAnswer as Record<string, string> | null) ?? {};
-  const [answers, setAnswers] = useState<Record<string, string>>({
-    py: saved.py ?? '',
-    java: saved.java ?? '',
-    c: saved.c ?? '',
-  });
+  const saved = (initialAnswer as { code?: string } | null) ?? {};
+  const [code, setCode] = useState<string>(saved.code ?? CORRUPTED_CODE);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSelect = (id: string, key: string) => {
-    soundEngine.playClick();
-    setError(null);
-    setAnswers((prev) => ({ ...prev, [id]: key }));
-  };
-
   const handleSubmit = async () => {
-    if (!answers.py || !answers.java || !answers.c) {
+    const check = validateMission1Solution(code);
+    if (!check.valid) {
       soundEngine.playError();
-      setError('Please answer all 3 debugging checks before submitting.');
+      setError(check.message);
       return;
     }
 
-    const wrong = CHALLENGES.filter((ch) => answers[ch.id] !== ch.correct);
-    if (wrong.length > 0) {
-      soundEngine.playError();
-      setError(
-        `${wrong.length} snippet(s) still have the wrong diagnosis (${wrong
-          .map((w) => w.language)
-          .join(', ')}). Inspect the code carefully and retry!`
-      );
-      return;
-    }
-
+    setError(null);
     setSubmitting(true);
     try {
-      await onComplete(answers, 100);
+      await onComplete({ code: code.trim(), output: '15' }, 100);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {CHALLENGES.map((ch) => (
-          <div
-            key={ch.id}
-            className="rounded-2xl bg-black/50 border border-[#00f5d4]/25 p-4 flex flex-col justify-between gap-4"
-          >
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-mono-tech font-bold bg-[#00f5d4]/15 text-[#00f5d4] border border-[#00f5d4]/35">
-                  {ch.language}
-                </span>
-                {answers[ch.id] && (
-                  <CheckCircle2 className="w-4 h-4 text-[#00f5d4]" />
-                )}
-              </div>
-
-              <pre className="p-3 rounded-xl bg-[#070312] border border-white/10 text-xs font-mono-tech text-emerald-300 overflow-x-auto leading-relaxed">
-                <code>{ch.code}</code>
-              </pre>
-
-              <p className="mt-3 text-sm font-medium text-white">{ch.question}</p>
-            </div>
-
-            <div className="space-y-2">
-              {ch.options.map((opt) => {
-                const selected = answers[ch.id] === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => handleSelect(ch.id, opt.key)}
-                    className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs transition flex items-start gap-2 cursor-pointer ${
-                      selected
-                        ? 'bg-[#00f5d4]/20 border-[#00f5d4] text-white shadow-[0_0_15px_rgba(0,245,212,0.25)]'
-                        : 'bg-white/5 border-white/10 text-white/75 hover:bg-white/10'
-                    }`}
-                  >
-                    <span className="font-mono-tech font-bold text-[#00f5d4]">{opt.key}.</span>
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+    <div className="space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Corrupted Source Reference & Task */}
+        <div className="lg:col-span-5 rounded-2xl bg-black/50 border border-[#00f5d4]/30 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-mono-tech font-bold bg-[#00f5d4]/15 text-[#00f5d4] border border-[#00f5d4]/35">
+              Python 3 • Corrupted Script
+            </span>
+            <span className="text-[11px] font-mono-tech text-white/55">
+              Expected Output: 15
+            </span>
           </div>
-        ))}
+
+          <pre className="p-4 rounded-xl bg-[#070312] border border-white/10 text-xs sm:text-sm font-mono-tech text-rose-300 overflow-x-auto leading-relaxed">
+            <code>{CORRUPTED_CODE}</code>
+          </pre>
+
+          <div className="rounded-xl bg-white/5 border border-white/10 p-3.5 text-xs text-white/80 leading-relaxed">
+            <strong className="text-[#00f5d4] uppercase font-mono-tech block mb-1">
+              Task
+            </strong>
+            Submit the corrected Python 3 code so that it computes the sum and prints{' '}
+            <code className="text-[#ffd166] font-mono-tech">15</code>. Solve manually without
+            external execution tools.
+          </div>
+        </div>
+
+        {/* Right: Code Patch Editor */}
+        <div className="lg:col-span-7 rounded-2xl bg-[#070312] border border-[#00f5d4]/40 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between text-xs font-mono-tech text-white/70">
+            <span className="flex items-center gap-2 text-[#00f5d4]">
+              <Terminal className="w-4 h-4" />
+              glitch_fix.py
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setError(null);
+                setCode(CORRUPTED_CODE);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Code</span>
+            </button>
+          </div>
+
+          <textarea
+            value={code}
+            onChange={(e) => {
+              setError(null);
+              setCode(e.target.value);
+            }}
+            rows={8}
+            spellCheck={false}
+            className="w-full p-4 rounded-xl bg-black/75 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#00f5d4] leading-relaxed"
+          />
+        </div>
       </div>
 
       {error && (
@@ -186,8 +120,8 @@ export const Mission1PoliceHQ: React.FC<MissionProps> = ({
           {submitting
             ? 'VERIFYING...'
             : alreadyCompleted
-              ? 'RE-SUBMIT PATCH'
-              : 'BREACH FIREWALL'}
+              ? 'RE-SUBMIT FIX'
+              : 'RESTORE SYSTEM'}
         </button>
       </div>
     </div>

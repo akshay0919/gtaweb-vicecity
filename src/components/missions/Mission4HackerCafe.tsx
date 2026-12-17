@@ -1,262 +1,285 @@
-import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, Play } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, KeyRound, Lock, Unlock } from 'lucide-react';
+import {
+  MISSION4_CHALLENGES,
+  MISSION4_COMBINED_SEQUENCE,
+  MISSION4_FINAL_INSTRUCTION,
+  validateMission4Challenge,
+  validateMission4FinalWord,
+} from '../../data/round2AnswerKey';
+import { loadMissionDraft, saveMissionDraft } from '../../services/teamService';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
+  teamId: string;
   initialAnswer?: unknown;
   alreadyCompleted: boolean;
   onComplete: (answer: unknown, score?: number) => Promise<void>;
 }
 
-const STARTER_CODE = {
-  palindrome: `function isPalindrome(str) {
-  // Return true if str reads same forwards & backwards (case-insensitive)
-  const clean = str.toLowerCase();
-  return clean === clean.split('').reverse().join('');
-}`,
-  prime: `function isPrime(n) {
-  // Return true if n is a prime number (n > 1), else false
-  if (n <= 1) return false;
-  for (let i = 2; i * i <= n; i++) {
-    if (n % i === 0) return false;
-  }
-  return true;
-}`,
-  reverse: `function reverseNumber(n) {
-  // Return integer with digits reversed (e.g. 1234 -> 4321, 500 -> 5)
-  let rev = 0;
-  while (n > 0) {
-    rev = rev * 10 + (n % 10);
-    n = Math.floor(n / 10);
-  }
-  return rev;
-}`,
-};
-
-// Blanked student-friendly templates so students actually solve them!
-const STUDENT_TEMPLATES = {
-  palindrome: `function isPalindrome(str) {
-  // Return true if str reads the same forwards & backwards (ignore case)
-  const clean = str.toLowerCase();
-  // TODO: complete the return check
-  return false;
-}`,
-  prime: `function isPrime(n) {
-  // Return true if n is prime (greater than 1), otherwise false
-  if (n <= 1) return false;
-  // TODO: loop from 2 to Math.sqrt(n)
-  return true;
-}`,
-  reverse: `function reverseNumber(n) {
-  // Reverse digits of positive integer n (e.g. 1234 -> 4321)
-  let rev = 0;
-  // TODO: extract digits using % 10 and Math.floor(n / 10)
-  return rev;
-}`,
-};
-
-function runChallengeTests(
-  key: 'palindrome' | 'prime' | 'reverse',
-  code: string
-): { passed: boolean; details: string } {
-  try {
-    if (key === 'palindrome') {
-      const fn = new Function(`${code}; return isPalindrome;`)() as (s: string) => boolean;
-      const ok =
-        fn('madam') === true &&
-        fn('RaceCar') === true &&
-        fn('vice') === false &&
-        fn('12321') === true;
-      return {
-        passed: ok,
-        details: ok
-          ? 'Passed all 4 test cases (madam, RaceCar, vice, 12321).'
-          : 'Failed test cases. Ensure case-insensitive palindrome check.',
-      };
-    }
-    if (key === 'prime') {
-      const fn = new Function(`${code}; return isPrime;`)() as (n: number) => boolean;
-      const ok =
-        fn(1) === false &&
-        fn(2) === true &&
-        fn(17) === true &&
-        fn(25) === false &&
-        fn(9) === false;
-      return {
-        passed: ok,
-        details: ok
-          ? 'Passed all 5 test cases (1, 2, 9, 17, 25).'
-          : 'Failed test cases. Check edge cases like 1, 9, and 25.',
-      };
-    }
-    const fn = new Function(`${code}; return reverseNumber;`)() as (n: number) => number;
-    const ok = fn(1234) === 4321 && fn(907) === 709 && fn(500) === 5;
-    return {
-      passed: ok,
-      details: ok
-        ? 'Passed all 3 test cases (1234 -> 4321, 907 -> 709, 500 -> 5).'
-        : 'Failed test cases. Ensure digits reverse properly (e.g. 500 -> 5).',
-    };
-  } catch (err) {
-    return {
-      passed: false,
-      details: err instanceof Error ? err.message : 'Syntax error in function.',
-    };
-  }
+interface Mission4Draft {
+  inputs: Record<1 | 2 | 3, string>;
+  fragments: Partial<Record<1 | 2 | 3, string>>;
+  finalWord: string;
 }
 
 export const Mission4HackerCafe: React.FC<MissionProps> = ({
+  teamId,
   initialAnswer,
   alreadyCompleted,
   onComplete,
 }) => {
-  const saved = (initialAnswer as { codes?: typeof STUDENT_TEMPLATES } | null) ?? {};
-  const [activeTab, setActiveTab] = useState<'palindrome' | 'prime' | 'reverse'>('palindrome');
-  const [codes, setCodes] = useState<typeof STUDENT_TEMPLATES>(() => ({
-    palindrome: saved.codes?.palindrome ?? STUDENT_TEMPLATES.palindrome,
-    prime: saved.codes?.prime ?? STUDENT_TEMPLATES.prime,
-    reverse: saved.codes?.reverse ?? STUDENT_TEMPLATES.reverse,
+  const saved =
+    (initialAnswer as {
+      challenge1?: string;
+      challenge2?: string;
+      challenge3?: string;
+      finalWord?: string;
+    } | null) ?? {};
+
+  const draft = loadMissionDraft<Mission4Draft>(teamId, 'mission4');
+
+  const [inputs, setInputs] = useState<Record<1 | 2 | 3, string>>(() => ({
+    1: saved.challenge1 ?? draft?.inputs?.[1] ?? '',
+    2: saved.challenge2 ?? draft?.inputs?.[2] ?? '',
+    3: saved.challenge3 ?? draft?.inputs?.[3] ?? '',
   }));
-  const [results, setResults] = useState<Record<string, { passed: boolean; details: string }>>(() => {
-    if (alreadyCompleted && saved.codes) {
-      return {
-        palindrome: runChallengeTests('palindrome', saved.codes.palindrome),
-        prime: runChallengeTests('prime', saved.codes.prime),
-        reverse: runChallengeTests('reverse', saved.codes.reverse),
-      };
+
+  const [fragments, setFragments] = useState<Partial<Record<1 | 2 | 3, string>>>(() => {
+    if (alreadyCompleted) {
+      return { 1: '03 – 12', 2: '15 – 21', 3: '04' };
     }
-    const empty: Record<string, { passed: boolean; details: string }> = {};
-    return empty;
+    return draft?.fragments ?? {};
   });
-  const [error, setError] = useState<string | null>(null);
+
+  const [finalWord, setFinalWord] = useState<string>(
+    saved.finalWord ?? draft?.finalWord ?? ''
+  );
+  const [challengeErrors, setChallengeErrors] = useState<Partial<Record<1 | 2 | 3, string>>>({});
+  const [finalError, setFinalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const handleRunTest = (key: 'palindrome' | 'prime' | 'reverse') => {
-    const res = runChallengeTests(key, codes[key]);
-    if (res.passed) {
-      soundEngine.playClick();
-    } else {
-      soundEngine.playError();
-    }
-    setError(null);
-    setResults((prev) => ({ ...prev, [key]: res }));
-  };
+  useEffect(() => {
+    saveMissionDraft(teamId, 'mission4', {
+      inputs,
+      fragments,
+      finalWord,
+    });
+  }, [teamId, inputs, fragments, finalWord]);
 
-  const handleSubmit = async () => {
-    const pal = runChallengeTests('palindrome', codes.palindrome);
-    const pri = runChallengeTests('prime', codes.prime);
-    const rev = runChallengeTests('reverse', codes.reverse);
-    setResults({ palindrome: pal, prime: pri, reverse: rev });
+  const allThreeUnlocked = Boolean(fragments[1] && fragments[2] && fragments[3]);
 
-    if (!pal.passed || !pri.passed || !rev.passed) {
+  const handleVerifyChallenge = (id: 1 | 2 | 3) => {
+    const res = validateMission4Challenge(id, inputs[id]);
+    if (!res.valid || !res.fragment) {
       soundEngine.playError();
-      setError('All 3 coding challenges must pass their test suites before submitting.');
+      setChallengeErrors((prev) => ({ ...prev, [id]: res.message }));
       return;
     }
 
+    soundEngine.playClick();
+    setChallengeErrors((prev) => ({ ...prev, [id]: undefined }));
+    setFragments((prev) => ({ ...prev, [id]: res.fragment }));
+  };
+
+  const handleSubmitFinal = async () => {
+    if (!allThreeUnlocked) {
+      soundEngine.playError();
+      setFinalError('Recover all three encrypted fragments before submitting the final access word.');
+      return;
+    }
+
+    const check = validateMission4FinalWord(finalWord);
+    if (!check.valid) {
+      soundEngine.playError();
+      setFinalError(check.message);
+      return;
+    }
+
+    setFinalError(null);
     setSubmitting(true);
     try {
-      await onComplete({ codes }, 100);
+      await onComplete(
+        {
+          challenge1: inputs[1].trim(),
+          challenge2: inputs[2].trim().toUpperCase(),
+          challenge3: inputs[3].trim(),
+          fragments: [fragments[1], fragments[2], fragments[3]],
+          finalWord: finalWord.trim().toUpperCase(),
+        },
+        100
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const tabs: { key: 'palindrome' | 'prime' | 'reverse'; title: string }[] = [
-    { key: 'palindrome', title: '1. Palindrome' },
-    { key: 'prime', title: '2. Prime Check' },
-    { key: 'reverse', title: '3. Reverse Number' },
-  ];
-
-  // Keep reference variable referenced cleanly in case needed for future hint toggle
-  void STARTER_CODE;
-
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((t) => {
-          const passed = results[t.key]?.passed;
+    <div className="space-y-6">
+      {/* Three Mini-Challenges */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {MISSION4_CHALLENGES.map((ch) => {
+          const unlockedFrag = fragments[ch.id];
+          const err = challengeErrors[ch.id];
           return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setActiveTab(t.key);
-              }}
-              className={`px-4 py-2 rounded-xl border text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
-                activeTab === t.key
-                  ? 'bg-[#9d4edd]/25 border-[#9d4edd] text-white'
-                  : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
+            <div
+              key={ch.id}
+              className={`rounded-2xl p-4 border flex flex-col justify-between gap-4 transition ${
+                unlockedFrag
+                  ? 'bg-emerald-950/25 border-emerald-400/50'
+                  : 'bg-black/50 border-[#9d4edd]/40'
               }`}
             >
-              <span>{t.title}</span>
-              {passed && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-            </button>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-mono-tech uppercase tracking-wider text-[#c77dff]">
+                    Challenge {ch.id} / 3
+                  </span>
+                  {unlockedFrag ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-[10px] font-mono-tech text-emerald-300">
+                      <Unlock className="w-3 h-3" /> Fragment Unlocked
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-mono-tech text-white/55">
+                      <Lock className="w-3 h-3" /> Encrypted
+                    </span>
+                  )}
+                </div>
+
+                <h4 className="font-display text-2xl text-white tracking-wider leading-tight">
+                  {ch.title}
+                </h4>
+
+                <p className="text-xs text-white/75">{ch.prompt}</p>
+
+                <div className="p-3 rounded-xl bg-[#070312] border border-white/10 font-mono-tech text-base text-[#00f5d4] text-center tracking-wider">
+                  {ch.sequence}
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    disabled={Boolean(unlockedFrag)}
+                    value={inputs[ch.id]}
+                    onChange={(e) => {
+                      setChallengeErrors((prev) => ({ ...prev, [ch.id]: undefined }));
+                      setInputs((prev) => ({ ...prev, [ch.id]: e.target.value }));
+                    }}
+                    placeholder={ch.placeholder}
+                    className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-sm uppercase focus:outline-none focus:border-[#9d4edd] disabled:opacity-70"
+                  />
+                  <button
+                    type="button"
+                    disabled={Boolean(unlockedFrag)}
+                    onClick={() => handleVerifyChallenge(ch.id)}
+                    className="px-3.5 py-2 rounded-xl bg-[#9d4edd]/30 hover:bg-[#9d4edd]/45 border border-[#c77dff]/50 text-xs font-mono-tech font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-default"
+                  >
+                    {unlockedFrag ? 'OK' : 'Verify'}
+                  </button>
+                </div>
+
+                {err && <p className="text-xs text-rose-300">{err}</p>}
+
+                {unlockedFrag && (
+                  <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs font-mono-tech text-emerald-200 flex items-center justify-between">
+                    <span>Recovered Fragment #{ch.id}:</span>
+                    <strong className="text-[#ffd166] text-sm">{unlockedFrag}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
           );
         })}
       </div>
 
-      <div className="rounded-2xl bg-[#070312] border border-[#9d4edd]/40 p-4 space-y-3">
-        <div className="flex items-center justify-between text-xs font-mono-tech text-white/60">
-          <span>hacker_cafe_{activeTab}.js</span>
-          <button
-            type="button"
-            onClick={() => handleRunTest(activeTab)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00f5d4]/20 border border-[#00f5d4]/50 text-[#00f5d4] hover:bg-[#00f5d4]/30 cursor-pointer"
-          >
-            <Play className="w-3.5 h-3.5" />
-            <span>Run Tests</span>
-          </button>
+      {/* Fragment Summary & Final Reveal */}
+      <div
+        className={`rounded-2xl p-5 border transition ${
+          allThreeUnlocked
+            ? 'bg-gradient-to-br from-[#00f5d4]/15 via-[#180a2e]/90 to-black/90 border-[#00f5d4]/60 shadow-[0_0_28px_rgba(0,245,212,0.18)]'
+            : 'bg-black/45 border-white/15'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div className="flex items-center gap-2 text-xs font-mono-tech uppercase tracking-widest text-[#00f5d4]">
+            <KeyRound className="w-4 h-4" />
+            <span>Evidence Recovery Console (Order: 1 → 2 → 3)</span>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-mono-tech">
+            {[1, 2, 3].map((idx) => (
+              <span
+                key={idx}
+                className={`px-2.5 py-1 rounded-lg border ${
+                  fragments[idx as 1 | 2 | 3]
+                    ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                    : 'bg-white/5 border-white/10 text-white/40'
+                }`}
+              >
+                F{idx}: {fragments[idx as 1 | 2 | 3] ?? 'LOCKED'}
+              </span>
+            ))}
+          </div>
         </div>
 
-        <textarea
-          value={codes[activeTab]}
-          onChange={(e) =>
-            setCodes((prev) => ({
-              ...prev,
-              [activeTab]: e.target.value,
-            }))
-          }
-          rows={9}
-          spellCheck={false}
-          className="w-full p-3.5 rounded-xl bg-black/70 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#00f5d4] leading-relaxed"
-        />
+        {!allThreeUnlocked ? (
+          <p className="text-sm text-white/65">
+            Solve all three mini-challenges above to recover every encrypted fragment and unlock
+            the final decoding instruction.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-black/65 border border-[#00f5d4]/40 text-center space-y-1.5">
+              <div className="text-[11px] font-mono-tech uppercase tracking-widest text-[#00f5d4]">
+                Combined Fragments Revealed
+              </div>
+              <div className="font-mono-tech text-2xl sm:text-3xl font-bold text-[#ffd166] tracking-[0.2em]">
+                {MISSION4_COMBINED_SEQUENCE}
+              </div>
+              <p className="text-xs text-white/80 max-w-2xl mx-auto pt-1">
+                {MISSION4_FINAL_INSTRUCTION}
+              </p>
+            </div>
 
-        {results[activeTab] && (
-          <div
-            className={`px-4 py-2.5 rounded-xl text-xs font-mono-tech border ${
-              results[activeTab].passed
-                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
-            }`}
-          >
-            {results[activeTab].details}
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+              <input
+                type="text"
+                maxLength={12}
+                value={finalWord}
+                onChange={(e) => {
+                  setFinalError(null);
+                  setFinalWord(e.target.value);
+                }}
+                placeholder="Enter 5-letter secret access word..."
+                className="flex-1 px-4 py-3 rounded-xl bg-black/70 border border-white/25 text-white font-mono-tech text-base uppercase tracking-[0.2em] focus:outline-none focus:border-[#00f5d4]"
+              />
+              <button
+                type="button"
+                onClick={handleSubmitFinal}
+                disabled={submitting}
+                className="vice-btn-cyan px-8 py-3 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                <span>
+                  {submitting
+                    ? 'DECODING...'
+                    : alreadyCompleted
+                      ? 'RE-SUBMIT WORD'
+                      : 'DECODE EVIDENCE'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {error && (
+      {finalError && (
         <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-sm">
           <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-          <span>{error}</span>
+          <span>{finalError}</span>
         </div>
       )}
-
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={submitting}
-          className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
-        >
-          {submitting
-            ? 'RUNNING SUITE...'
-            : alreadyCompleted
-              ? 'RE-SUBMIT CODE'
-              : 'EXECUTE & COMPLETE'}
-        </button>
-      </div>
     </div>
   );
 };

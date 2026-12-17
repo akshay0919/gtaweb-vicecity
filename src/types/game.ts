@@ -37,7 +37,8 @@ export interface BuildingMeta {
   buildingName: string;
   missionTitle: string;
   category: string;
-  difficulty: 'Easy' | 'Medium' | 'Creative' | 'Final';
+  difficulty: 'Easy' | 'Easy+' | 'Easy–Medium' | 'Medium' | 'Medium+' | 'Creative' | 'Final';
+  suggestedTime?: string;
   accentColor: 'pink' | 'cyan' | 'sunset' | 'purple' | 'gold';
   shortTag: string;
   description: string;

@@ -74,6 +74,13 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                 <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[#00f5d4] text-xs font-mono-tech uppercase">
                   {building.category}
                 </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#ffd166]/15 border border-[#ffd166]/40 text-[#ffd166] text-xs font-mono-tech uppercase">
+                  {building.difficulty}
+                  {building.suggestedTime ? ` • ${building.suggestedTime}` : ''}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-mono-tech uppercase">
+                  +{PROGRESS_PER_MISSION}%
+                </span>
                 {missionState?.completed && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -169,6 +176,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission4' && (
                 <Mission4HackerCafe
+                  teamId={team.id}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={missionState?.completed}
                   onComplete={handleComplete}
@@ -176,7 +184,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission5' && (
                 <Mission5AIStudio
-                  teamId={team.id}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={missionState?.completed}
                   onComplete={handleComplete}
@@ -184,6 +191,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
               )}
               {missionId === 'mission6' && (
                 <Mission6EscapeGarage
+                  teamId={team.id}
                   initialAnswer={missionState?.answer}
                   alreadyCompleted={missionState?.completed}
                   onComplete={handleComplete}
