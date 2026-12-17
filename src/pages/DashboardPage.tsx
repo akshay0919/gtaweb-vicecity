@@ -84,11 +84,16 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  const handleMissionComplete = async (missionId: MissionId, answer: unknown, score = 100) => {
+  const handleMissionComplete = async (
+    missionId: MissionId,
+    answer: unknown,
+    score = 100,
+    isCorrect = true
+  ) => {
     if (effectiveStatus !== 'running') {
       throw new Error('Round 2 has ended. Mission submissions are locked.');
     }
-    await saveMissionSuccess(missionId, answer, score);
+    await saveMissionSuccess(missionId, answer, score, isCorrect);
   };
 
   const handleConfirmHeistSubmit = async () => {

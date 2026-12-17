@@ -21,8 +21,8 @@ import { soundEngine } from '../../utils/sound';
 interface MissionProps {
   teamId: string;
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
-  onComplete: (answer: unknown, score?: number) => Promise<void>;
+  isLocked: boolean;
+  onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
 const STARTER_CODE = `def speedRun(arr):
@@ -39,12 +39,13 @@ interface Mission6Draft {
 export const Mission6EscapeGarage: React.FC<MissionProps> = ({
   teamId,
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved =
     (initialAnswer as {
       code?: string;
+      testsPassed?: string;
       hintsUnlocked?: string[];
     } | null) ?? {};
 
@@ -62,7 +63,12 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
       (saved.hintsUnlocked?.includes('hint2') ? MISSION6_HINTS.hint2.hintText : undefined),
   }));
   const [hintErrors, setHintErrors] = useState<{ hint1?: string; hint2?: string }>({});
-  const [testSummary, setTestSummary] = useState<SpeedRunTestSummary | null>(null);
+  const [testSummary, setTestSummary] = useState<SpeedRunTestSummary | null>(() => {
+    if (isLocked && saved.code) {
+      return evaluateMission6SpeedRun(saved.code, true);
+    }
+    return null;
+  });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -76,6 +82,7 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
   }, [teamId, code, hint1Input, hint2Input, unlockedHints]);
 
   const handleRunExamples = () => {
+    if (isLocked) return;
     const res = evaluateMission6SpeedRun(code, false);
     setTestSummary(res);
     setError(null);
@@ -87,6 +94,7 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
   };
 
   const handleUnlockHint = (key: 'hint1' | 'hint2') => {
+    if (isLocked) return;
     const val = key === 'hint1' ? hint1Input : hint2Input;
     const res = validateMission6HintChallenge(key, val);
     if (!res.valid || !res.hintText) {
@@ -101,15 +109,15 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
   };
 
   const handleSubmit = async () => {
-    const res = evaluateMission6SpeedRun(code, true);
-    setTestSummary(res);
-
-    if (!res.passed) {
+    if (isLocked || submitting) return;
+    if (!code.trim() || code.trim() === STARTER_CODE.trim()) {
       soundEngine.playError();
-      setError(res.message);
+      setError('Write your speedRun(arr) function before locking your final submission.');
       return;
     }
 
+    const res = evaluateMission6SpeedRun(code, true);
+    setTestSummary(res);
     setError(null);
     setSubmitting(true);
     try {
@@ -123,8 +131,12 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
           testsPassed: `3/3 examples + ${res.hiddenPassedCount}/${res.hiddenTotalCount} hidden`,
           hintsUnlocked: hintList,
         },
-        100
+        res.passed ? 100 : 0,
+        res.passed
       );
+    } catch (err) {
+      soundEngine.playError();
+      setError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -158,7 +170,7 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
 
           <div className="rounded-2xl bg-black/50 border border-white/15 p-4 text-xs text-white/80 space-y-1.5 leading-relaxed">
             <div className="font-mono-tech uppercase tracking-widest text-[#ffb366]">
-              Constraints & Rules
+              Constraints &amp; Rules
             </div>
             <p>
               • <code className="text-[#00f5d4]">1 ≤ len(arr) ≤ 10,000</code>; each element is{' '}
@@ -170,6 +182,10 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
             <p>
               • <strong>Return</strong> an integer, not a printed message.
             </p>
+            <p className="text-amber-300">
+              • You can test with <strong>Run Examples</strong> before submitting. Once you click{' '}
+              <strong>Submit &amp; Lock</strong>, your solution is permanently locked.
+            </p>
           </div>
         </div>
 
@@ -178,40 +194,44 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tech">
             <span className="flex items-center gap-2 text-[#ffb366]">
               <Terminal className="w-4 h-4" />
-              speed_run.py (Python 3)
+              speed_run.py (Python 3) {isLocked ? '(LOCKED)' : ''}
             </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setError(null);
-                  setTestSummary(null);
-                  setCode(STARTER_CODE);
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Reset
-              </button>
-              <button
-                type="button"
-                onClick={handleRunExamples}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00f5d4]/20 border border-[#00f5d4]/50 text-[#00f5d4] hover:bg-[#00f5d4]/30 cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5" /> Run Examples
-              </button>
-            </div>
+            {!isLocked && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setError(null);
+                    setTestSummary(null);
+                    setCode(STARTER_CODE);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-white/80 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunExamples}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00f5d4]/20 border border-[#00f5d4]/50 text-[#00f5d4] hover:bg-[#00f5d4]/30 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" /> Run Examples
+                </button>
+              </div>
+            )}
           </div>
 
           <textarea
             value={code}
+            readOnly={isLocked}
+            disabled={isLocked}
             onChange={(e) => {
               setError(null);
               setCode(e.target.value);
             }}
             rows={10}
             spellCheck={false}
-            className="w-full p-4 rounded-xl bg-black/75 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#ff7b00] leading-relaxed"
+            className="w-full p-4 rounded-xl bg-black/75 border border-white/15 font-mono-tech text-sm text-emerald-300 focus:outline-none focus:border-[#ff7b00] leading-relaxed disabled:opacity-80"
           />
 
           {testSummary && (
@@ -239,7 +259,7 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
                 className={`px-3.5 py-2.5 rounded-xl border text-xs font-mono-tech ${
                   testSummary.passed
                     ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                    : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                    : 'bg-rose-500/15 border-rose-400/40 text-rose-200'
                 }`}
               >
                 {testSummary.message}
@@ -308,6 +328,7 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
                     <div className="flex gap-2">
                       <input
                         type="text"
+                        disabled={isLocked}
                         value={val}
                         onChange={(e) => {
                           setHintErrors((prev) => ({ ...prev, [key]: undefined }));
@@ -315,12 +336,13 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
                           else setHint2Input(e.target.value);
                         }}
                         placeholder="Predicted exact output..."
-                        className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-xs focus:outline-none focus:border-[#00f5d4]"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/70 border border-white/20 text-white font-mono-tech text-xs focus:outline-none focus:border-[#00f5d4] disabled:opacity-60"
                       />
                       <button
                         type="button"
+                        disabled={isLocked}
                         onClick={() => handleUnlockHint(key)}
-                        className="px-3.5 py-2 rounded-xl bg-[#00f5d4]/20 hover:bg-[#00f5d4]/30 border border-[#00f5d4]/45 text-xs font-mono-tech font-bold text-[#00f5d4] cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-[#00f5d4]/20 hover:bg-[#00f5d4]/30 border border-[#00f5d4]/45 text-xs font-mono-tech font-bold text-[#00f5d4] cursor-pointer disabled:opacity-45"
                       >
                         Unlock Hint
                       </button>
@@ -342,21 +364,22 @@ export const Mission6EscapeGarage: React.FC<MissionProps> = ({
       )}
 
       <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={submitting}
-          className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60 flex items-center gap-2"
-        >
-          <CheckCircle2 className="w-5 h-5" />
-          <span>
-            {submitting
-              ? 'VERIFYING...'
-              : alreadyCompleted
-                ? 'RE-SUBMIT SOLUTION'
-                : 'SUBMIT SPEED RUN'}
-          </span>
-        </button>
+        {isLocked ? (
+          <div className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70">
+            <Lock className="w-4 h-4" />
+            <span>Solution Locked — {saved.testsPassed ?? 'Submitted'}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-5 h-5" />
+            <span>{submitting ? 'LOCKING SOLUTION...' : 'SUBMIT & LOCK SPEED RUN'}</span>
+          </button>
+        )}
       </div>
     </div>
   );

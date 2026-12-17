@@ -2,6 +2,7 @@ import { isSupabaseConfigured, supabase } from './supabase';
 import {
   createEmptyMissions,
   HEIST_DURATION_MS,
+  isMissionLocked,
   PROGRESS_PER_MISSION,
   TOTAL_MISSIONS,
   type EventConfig,
@@ -319,13 +320,35 @@ export async function completeMission(
   team: TeamDocument,
   missionId: MissionId,
   answer: unknown,
-  score = 100
+  score = 100,
+  isCorrect = true
 ): Promise<TeamDocument> {
+  if (isMissionLocked(team.missions?.[missionId])) {
+    throw new Error('This mission answer is already locked and cannot be resubmitted.');
+  }
+
+  let baseMissions = team.missions;
+  if (isSupabaseConfigured && supabase) {
+    const { data: latestRow } = await supabase
+      .from('teams')
+      .select('missions')
+      .eq('id', team.id)
+      .maybeSingle<{ missions: TeamDocument['missions'] }>();
+    if (latestRow?.missions) {
+      if (isMissionLocked(latestRow.missions[missionId])) {
+        throw new Error('This mission answer is already locked in Supabase and cannot be resubmitted.');
+      }
+      baseMissions = latestRow.missions;
+    }
+  }
+
   const updatedMissions = {
-    ...team.missions,
+    ...baseMissions,
     [missionId]: {
-      completed: true,
-      score,
+      completed: isCorrect,
+      locked: true,
+      isCorrect,
+      score: isCorrect ? score : 0,
       submittedAt: Date.now(),
       answer,
     },

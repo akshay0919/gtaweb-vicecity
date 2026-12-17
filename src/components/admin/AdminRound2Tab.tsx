@@ -35,6 +35,7 @@ import {
   startRoundTimer,
 } from '../../services/timerService';
 import {
+  isMissionWrongLocked,
   TOTAL_MISSIONS,
   type EventConfig,
   type GlobalEventState,
@@ -626,6 +627,7 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
               {BUILDINGS.filter((b) => b.id !== 'vault').map((b) => {
                 const mId = b.id as MissionId;
                 const entry = inspectedTeam.missions?.[mId];
+                const wrongLocked = isMissionWrongLocked(entry);
                 const keyStatus = verifyTeamMissionAgainstKey(mId, entry?.answer);
                 return (
                   <div
@@ -633,12 +635,14 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
                     className={`rounded-2xl p-4 border space-y-2 ${
                       entry?.completed
                         ? 'bg-black/45 border-emerald-400/35'
-                        : 'bg-black/25 border-white/10 opacity-75'
+                        : wrongLocked
+                          ? 'bg-rose-950/20 border-rose-400/40'
+                          : 'bg-black/25 border-white/10 opacity-75'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-xl text-white tracking-wider">
-                        M{b.number}: {b.missionTitle} ({b.buildingName})
+                        M{b.number}: {b.missionTitle}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span
@@ -656,10 +660,16 @@ export const AdminRound2Tab: React.FC<AdminRound2TabProps> = ({
                           className={`text-[10px] font-mono-tech px-2 py-0.5 rounded-full ${
                             entry?.completed
                               ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-white/10 text-white/50'
+                              : wrongLocked
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-white/10 text-white/50'
                           }`}
                         >
-                          {entry?.completed ? 'DONE (+12.5%)' : 'PENDING'}
+                          {entry?.completed
+                            ? 'CORRECT (+12.5%)'
+                            : wrongLocked
+                              ? 'WRONG • LOCKED (0%)'
+                              : 'PENDING'}
                         </span>
                       </div>
                     </div>

@@ -10,9 +10,19 @@ export type MissionId =
 
 export interface MissionProgressEntry {
   completed: boolean;
+  locked?: boolean;
+  isCorrect?: boolean;
   score: number;
   submittedAt: number | null;
   answer: unknown;
+}
+
+export function isMissionLocked(entry?: MissionProgressEntry | null): boolean {
+  return Boolean(entry && (entry.locked || entry.completed || entry.submittedAt !== null));
+}
+
+export function isMissionWrongLocked(entry?: MissionProgressEntry | null): boolean {
+  return Boolean(isMissionLocked(entry) && !entry?.completed);
 }
 
 export type MissionsMap = Record<MissionId, MissionProgressEntry>;
@@ -176,13 +186,13 @@ export interface QuizAnswerRecord {
 
 export function createEmptyMissions(): MissionsMap {
   return {
-    mission1: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission2: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission3: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission4: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission5: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission6: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission7: { completed: false, score: 0, submittedAt: null, answer: null },
-    mission8: { completed: false, score: 0, submittedAt: null, answer: null },
+    mission1: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission2: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission3: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission4: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission5: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission6: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission7: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
+    mission8: { completed: false, locked: false, isCorrect: false, score: 0, submittedAt: null, answer: null },
   };
 }

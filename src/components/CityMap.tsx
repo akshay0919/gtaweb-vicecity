@@ -14,9 +14,17 @@ import {
   Lock,
   Crosshair,
   Zap,
+  XCircle,
 } from 'lucide-react';
 import { BUILDINGS } from '../data/missions';
-import { PROGRESS_PER_MISSION, type BuildingMeta, type EventStatus, type MissionId, type MissionsMap } from '../types/game';
+import {
+  isMissionWrongLocked,
+  PROGRESS_PER_MISSION,
+  type BuildingMeta,
+  type EventStatus,
+  type MissionId,
+  type MissionsMap,
+} from '../types/game';
 import { soundEngine } from '../utils/sound';
 
 interface CityMapProps {
@@ -118,6 +126,11 @@ export const CityMap: React.FC<CityMapProps> = ({
   const isCompleted = (id: BuildingMeta['id']): boolean => {
     if (id === 'vault') return false;
     return missions[id as MissionId]?.completed ?? false;
+  };
+
+  const isWrong = (id: BuildingMeta['id']): boolean => {
+    if (id === 'vault') return false;
+    return isMissionWrongLocked(missions[id as MissionId]);
   };
 
   return (
@@ -246,6 +259,7 @@ export const CityMap: React.FC<CityMapProps> = ({
             {/* Building Target Blips Pinned Directly Over Map Coordinates */}
             {BUILDINGS.map((b) => {
               const done = isCompleted(b.id);
+              const wrong = isWrong(b.id);
               const style = ACCENT_STYLES[b.accentColor];
               const isVault = b.id === 'vault';
               const isHovered = hovered?.id === b.id;
@@ -277,7 +291,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                   }`}
                 >
                   {/* Animated Sonar Pulse on Active / Hovered Blips */}
-                  {!missionsLocked && !done && (
+                  {!missionsLocked && !done && !wrong && (
                     <span
                       className={`absolute inset-0 rounded-full border-2 ${style.ring} animate-sonar pointer-events-none`}
                     />
@@ -290,10 +304,12 @@ export const CityMap: React.FC<CityMapProps> = ({
                     } ${
                       done
                         ? 'border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.75)]'
-                        : `${style.border} ${style.glow}`
+                        : wrong
+                          ? 'border-rose-400 shadow-[0_0_18px_rgba(244,63,94,0.65)]'
+                          : `${style.border} ${style.glow}`
                     } ${isHovered ? 'scale-110 ring-4 ring-white/25' : ''}`}
                   >
-                    <div className={done ? 'text-emerald-300' : style.text}>
+                    <div className={done ? 'text-emerald-300' : wrong ? 'text-rose-300' : style.text}>
                       {renderBuildingIcon(b.id, isVault ? 'w-5 h-5' : 'w-4 h-4')}
                     </div>
 
@@ -306,10 +322,15 @@ export const CityMap: React.FC<CityMapProps> = ({
                       </span>
                     )}
 
-                    {/* Completed Green Checkmark */}
+                    {/* Completed Green Checkmark or Locked Wrong Mark */}
                     {done && (
                       <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-emerald-400 text-[#04120c] flex items-center justify-center shadow-[0_0_12px_rgba(52,211,153,0.9)] border border-[#060918]">
                         <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.7]" />
+                      </span>
+                    )}
+                    {wrong && (
+                      <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow-[0_0_12px_rgba(244,63,94,0.9)] border border-[#060918]">
+                        <XCircle className="w-3.5 h-3.5 stroke-[2.5]" />
                       </span>
                     )}
                   </div>
@@ -321,7 +342,9 @@ export const CityMap: React.FC<CityMapProps> = ({
                         ? 'bg-black/95 text-white border-white/40 shadow-lg'
                         : done
                           ? 'bg-emerald-950/85 text-emerald-200 border-emerald-400/50'
-                          : 'bg-black/80 text-white/95 border-white/20'
+                          : wrong
+                            ? 'bg-rose-950/85 text-rose-200 border-rose-400/50'
+                            : 'bg-black/80 text-white/95 border-white/20'
                     }`}
                   >
                     {b.buildingName}
@@ -346,14 +369,18 @@ export const CityMap: React.FC<CityMapProps> = ({
               <span className="inline-flex items-center gap-1 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-white/10 text-[#ffd166]">
                 <Zap className="w-3 h-3" />
                 {isCompleted(hovered.id)
-                  ? 'CLEARED'
-                  : hovered.id === 'vault'
-                    ? 'CASH OUT'
-                    : `+${PROGRESS_PER_MISSION}% VAULT`}
+                  ? 'CORRECT • LOCKED'
+                  : isWrong(hovered.id)
+                    ? 'WRONG • LOCKED'
+                    : hovered.id === 'vault'
+                      ? 'CASH OUT'
+                      : `+${PROGRESS_PER_MISSION}% VAULT`}
               </span>
             </div>
             <h3 className="font-display text-2xl text-white tracking-wider">
-              {hovered.buildingName} — {hovered.missionTitle}
+              {hovered.buildingName === hovered.missionTitle
+                ? hovered.missionTitle
+                : `${hovered.buildingName} — ${hovered.missionTitle}`}
             </h3>
             <p className="text-xs text-white/80 mt-1 leading-relaxed">{hovered.description}</p>
           </motion.div>
@@ -418,6 +445,7 @@ export const CityMap: React.FC<CityMapProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {BUILDINGS.map((b) => {
             const done = isCompleted(b.id);
+            const wrong = isWrong(b.id);
             const style = ACCENT_STYLES[b.accentColor];
             return (
               <button
@@ -430,7 +458,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                   onSelectBuilding(b);
                 }}
                 className={`relative text-left p-4 rounded-2xl bg-gradient-to-br ${style.bg} border ${
-                  done ? 'border-emerald-400/75' : style.border
+                  done ? 'border-emerald-400/75' : wrong ? 'border-rose-400/75' : style.border
                 } ${style.glow} transition ${
                   missionsLocked ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
                 }`}
@@ -439,7 +467,7 @@ export const CityMap: React.FC<CityMapProps> = ({
                   <div className="flex items-center gap-3">
                     <div
                       className={`w-11 h-11 rounded-xl bg-black/45 border border-white/10 flex items-center justify-center ${
-                        done ? 'text-emerald-400' : style.text
+                        done ? 'text-emerald-400' : wrong ? 'text-rose-400' : style.text
                       }`}
                     >
                       {renderBuildingIcon(b.id, 'w-6 h-6')}
@@ -456,6 +484,8 @@ export const CityMap: React.FC<CityMapProps> = ({
 
                   {done ? (
                     <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
+                  ) : wrong ? (
+                    <XCircle className="w-6 h-6 text-rose-400 shrink-0" />
                   ) : (
                     <span className={`text-[10px] px-2 py-0.5 rounded-full border ${style.badge}`}>
                       {b.shortTag}

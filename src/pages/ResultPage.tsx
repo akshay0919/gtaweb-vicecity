@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Award, CheckCircle2, Home, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { Award, CheckCircle2, Home, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { VaultProgressBar } from '../components/VaultProgressBar';
 import { useGame } from '../context/GameContext';
@@ -10,7 +10,7 @@ import { getCompletionEvaluation } from '../data/missions';
 import { soundEngine } from '../utils/sound';
 
 export const ResultPage: React.FC = () => {
-  const { team, loading, resetSession, soundEnabled, toggleSound } = useGame();
+  const { team, loading, soundEnabled, toggleSound } = useGame();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -22,12 +22,6 @@ export const ResultPage: React.FC = () => {
   if (!team) return null;
 
   const evalInfo = getCompletionEvaluation(team.progress);
-
-  const handleNewCrew = async () => {
-    soundEngine.playClick();
-    await resetSession();
-    navigate('/');
-  };
 
   return (
     <div className="relative min-h-screen w-full flex items-center justify-center px-4 py-10 overflow-hidden">
@@ -137,14 +131,6 @@ export const ResultPage: React.FC = () => {
           >
             <Home className="w-4 h-4" />
             <span>Title Screen</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleNewCrew}
-            className="game-bevel-sm vice-btn-primary px-7 py-3 font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>Start New Crew Session</span>
           </button>
         </div>
       </motion.div>

@@ -4,7 +4,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission1',
     number: 1,
-    buildingName: 'Police HQ',
+    buildingName: 'Glitch in the System',
     missionTitle: 'Glitch in the System',
     category: 'Python Debugging',
     difficulty: 'Easy',
@@ -21,7 +21,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission2',
     number: 2,
-    buildingName: 'Puzzle Park',
+    buildingName: 'The Insider',
     missionTitle: 'The Insider',
     category: 'Code Tracing',
     difficulty: 'Easy',
@@ -37,7 +37,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission3',
     number: 3,
-    buildingName: 'Detective Office',
+    buildingName: 'Missing Blueprint',
     missionTitle: 'Missing Blueprint',
     category: 'Code Reconstruction',
     difficulty: 'Easy+',
@@ -54,7 +54,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission4',
     number: 4,
-    buildingName: 'Hacker Cafe',
+    buildingName: 'Decode the Evidence',
     missionTitle: 'Decode the Evidence',
     category: 'Evidence Recovery',
     difficulty: 'Easy–Medium',
@@ -71,7 +71,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission5',
     number: 5,
-    buildingName: 'AI Studio',
+    buildingName: 'Crack the Vault',
     missionTitle: 'Crack the Vault',
     category: 'Logic Deduction',
     difficulty: 'Medium',
@@ -87,7 +87,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission6',
     number: 6,
-    buildingName: 'Escape Garage',
+    buildingName: 'Speed Run',
     missionTitle: 'Speed Run',
     category: 'Algorithms (O(N))',
     difficulty: 'Medium+',
@@ -104,7 +104,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission7',
     number: 7,
-    buildingName: 'Radio Tower',
+    buildingName: 'The Hidden Evidence',
     missionTitle: 'The Hidden Evidence',
     category: 'Visual Decoding',
     difficulty: 'Easy',
@@ -121,7 +121,7 @@ export const BUILDINGS: BuildingMeta[] = [
   {
     id: 'mission8',
     number: 8,
-    buildingName: 'Logic Lab',
+    buildingName: 'The Final Protocol',
     missionTitle: 'The Final Protocol',
     category: 'Flowchart Trace',
     difficulty: 'Easy',

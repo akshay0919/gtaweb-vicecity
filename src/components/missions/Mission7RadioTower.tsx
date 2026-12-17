@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, HelpCircle, KeyRound, ShieldCheck } from 'lucide-react';
+import { AlertCircle, HelpCircle, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import {
   MISSION7_OPTIONAL_HINT,
   validateMission7Solution,
@@ -8,8 +8,8 @@ import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
-  onComplete: (answer: unknown, score?: number) => Promise<void>;
+  isLocked: boolean;
+  onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
 type EvidenceIconType = 'laptop' | 'cloud' | 'lock' | 'floppy' | 'gear';
@@ -104,7 +104,7 @@ const EvidenceIconSvg: React.FC<{ type: EvidenceIconType; sizeClass?: string }> 
 
 export const Mission7RadioTower: React.FC<MissionProps> = ({
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved = (initialAnswer as { passcode?: string; hintUsed?: boolean } | null) ?? {};
@@ -114,17 +114,25 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    const check = validateMission7Solution(passcode);
-    if (!check.valid) {
+    if (isLocked || submitting) return;
+    if (!/^\d{4}$/.test(passcode.trim())) {
       soundEngine.playError();
-      setError(check.message);
+      setError('Enter all 4 digits before locking your answer.');
       return;
     }
 
+    const check = validateMission7Solution(passcode);
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete({ passcode: passcode.trim(), hintUsed: showHint }, 100);
+      await onComplete(
+        { passcode: passcode.trim(), hintUsed: showHint },
+        check.valid ? 100 : 0,
+        check.valid
+      );
+    } catch (err) {
+      soundEngine.playError();
+      setError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -132,9 +140,8 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left: Intercepted Evidence Image (Neon City 4x4 Grid + Access Code Sequence) */}
+      {/* Left: Intercepted Evidence Image */}
       <div className="lg:col-span-7 rounded-3xl overflow-hidden border-2 border-[#00f5d4]/60 bg-gradient-to-br from-[#2b0938] via-[#130829] to-[#081b33] p-4 sm:p-5 shadow-[0_0_40px_rgba(0,245,212,0.2)] space-y-4">
-        {/* Cyber Title Header */}
         <div className="text-center space-y-1">
           <div className="inline-block px-4 py-1 rounded-full bg-[#ff2a85]/25 border border-[#ff2a85]/70 text-xs font-mono-tech font-bold tracking-[0.22em] text-[#ff85bc] uppercase">
             MISSION 07
@@ -144,7 +151,6 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
           </h4>
         </div>
 
-        {/* 4x4 Icon Grid */}
         <div className="rounded-2xl border-2 border-[#00f5d4]/50 bg-[#050819]/85 overflow-hidden">
           <div className="grid grid-cols-4 divide-x divide-y divide-[#00f5d4]/30">
             {EVIDENCE_GRID.flat().map((icon, idx) => (
@@ -158,7 +164,6 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
           </div>
         </div>
 
-        {/* Lower Access Code Sequence Strip */}
         <div className="rounded-2xl border-2 border-[#ff2a85]/55 bg-[#080418]/90 px-4 py-3 text-center space-y-2">
           <div className="text-[11px] font-mono-tech font-bold uppercase tracking-[0.22em] text-[#00f5d4]">
             ACCESS CODE SEQUENCE
@@ -189,23 +194,25 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
               <ShieldCheck className="w-4 h-4" />
               Evidence Decoder
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setShowHint((h) => !h);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#00f5d4]/15 border border-[#00f5d4]/40 text-xs text-[#00f5d4] cursor-pointer"
-            >
-              <HelpCircle className="w-3.5 h-3.5" />
-              <span>{showHint ? 'Hide Hint' : 'Request Optional Hint'}</span>
-            </button>
+            {!isLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setShowHint((h) => !h);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#00f5d4]/15 border border-[#00f5d4]/40 text-xs text-[#00f5d4] cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>{showHint ? 'Hide Hint' : 'Request Optional Hint'}</span>
+              </button>
+            )}
           </div>
 
           <p className="text-xs text-white/75 leading-relaxed">
             Examine the intercepted evidence grid and decode the four-digit security passcode
-            using the displayed sequence. The access code sequence is a guide, not additional
-            evidence. Submit the four digits only.
+            using the displayed sequence. Single submission only — your answer locks once
+            submitted.
           </p>
 
           {showHint && (
@@ -226,6 +233,7 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
               <input
                 type="text"
                 inputMode="numeric"
+                disabled={isLocked}
                 maxLength={4}
                 value={passcode}
                 onChange={(e) => {
@@ -233,7 +241,7 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
                   setPasscode(e.target.value.replace(/\D/g, '').slice(0, 4));
                 }}
                 placeholder="_ _ _ _"
-                className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#00f5d4]"
+                className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/75 border border-white/25 font-mono-tech text-2xl font-bold tracking-[0.45em] text-[#ffd166] text-center focus:outline-none focus:border-[#00f5d4] disabled:opacity-80"
               />
             </div>
           </div>
@@ -245,18 +253,21 @@ export const Mission7RadioTower: React.FC<MissionProps> = ({
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={submitting}
-            className="w-full vice-btn-cyan py-3.5 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60"
-          >
-            {submitting
-              ? 'VERIFYING...'
-              : alreadyCompleted
-                ? 'RE-SUBMIT CODE'
-                : 'UNLOCK TRANSMISSION'}
-          </button>
+          {isLocked ? (
+            <div className="w-full py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70 flex items-center justify-center gap-2">
+              <Lock className="w-4 h-4" />
+              <span>Answer Locked: {passcode || '—'}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={submitting}
+              className="w-full vice-btn-cyan py-3.5 rounded-xl font-display text-2xl tracking-wider cursor-pointer disabled:opacity-60"
+            >
+              {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK CODE'}
+            </button>
+          )}
         </div>
       </div>
     </div>

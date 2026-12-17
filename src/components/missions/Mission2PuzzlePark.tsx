@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, Code2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Code2, Lock } from 'lucide-react';
 import { validateMission2Solution } from '../../data/round2AnswerKey';
 import { soundEngine } from '../../utils/sound';
 
 interface MissionProps {
   initialAnswer?: unknown;
-  alreadyCompleted: boolean;
-  onComplete: (answer: unknown, score?: number) => Promise<void>;
+  isLocked: boolean;
+  onComplete: (answer: unknown, score?: number, isCorrect?: boolean) => Promise<void>;
 }
 
 const INSIDER_CODE = `x = 5
@@ -25,7 +25,7 @@ const OPTIONS = [
 
 export const Mission2PuzzlePark: React.FC<MissionProps> = ({
   initialAnswer,
-  alreadyCompleted,
+  isLocked,
   onComplete,
 }) => {
   const saved = (initialAnswer as { option?: string } | null) ?? {};
@@ -34,18 +34,26 @@ export const Mission2PuzzlePark: React.FC<MissionProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    const check = validateMission2Solution(selected);
-    if (!check.valid) {
+    if (isLocked || submitting) return;
+    if (!selected.trim()) {
       soundEngine.playError();
-      setError(check.message);
+      setError('Select one option before locking your answer.');
       return;
     }
 
+    const check = validateMission2Solution(selected);
     const picked = OPTIONS.find((o) => o.key === selected.toUpperCase());
     setError(null);
     setSubmitting(true);
     try {
-      await onComplete({ option: selected.toUpperCase(), output: picked?.output ?? '' }, 100);
+      await onComplete(
+        { option: selected.toUpperCase(), output: picked?.output ?? '' },
+        check.valid ? 100 : 0,
+        check.valid
+      );
+    } catch (err) {
+      soundEngine.playError();
+      setError(err instanceof Error ? err.message : 'Failed to save submission.');
     } finally {
       setSubmitting(false);
     }
@@ -71,7 +79,7 @@ export const Mission2PuzzlePark: React.FC<MissionProps> = ({
           <p className="text-xs text-white/75 leading-relaxed">
             Select <strong className="text-white">exactly one option</strong> that matches the
             output printed by <code className="text-[#ffd166] font-mono-tech">print(x, y)</code>.
-            Code execution is not permitted.
+            Single submission only — your selection locks once submitted.
           </p>
         </div>
 
@@ -90,16 +98,17 @@ export const Mission2PuzzlePark: React.FC<MissionProps> = ({
                 <button
                   key={opt.key}
                   type="button"
+                  disabled={isLocked}
                   onClick={() => {
                     soundEngine.playClick();
                     setError(null);
                     setSelected(opt.key);
                   }}
-                  className={`w-full grid grid-cols-12 items-center px-4 py-3.5 text-left transition cursor-pointer ${
+                  className={`w-full grid grid-cols-12 items-center px-4 py-3.5 text-left transition ${
                     active
                       ? 'bg-[#ff2a85]/20 text-white'
                       : 'hover:bg-white/5 text-white/80'
-                  }`}
+                  } ${isLocked ? 'cursor-default opacity-85' : 'cursor-pointer'}`}
                 >
                   <span className="col-span-4 font-mono-tech font-bold text-base text-[#ff85bc]">
                     Option {opt.key}
@@ -133,18 +142,21 @@ export const Mission2PuzzlePark: React.FC<MissionProps> = ({
       )}
 
       <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={submitting}
-          className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
-        >
-          {submitting
-            ? 'VERIFYING...'
-            : alreadyCompleted
-              ? 'RE-SUBMIT TRACE'
-              : 'LOCK PREDICTION'}
-        </button>
+        {isLocked ? (
+          <div className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/10 border border-white/15 text-xs font-mono-tech uppercase tracking-wider text-white/70">
+            <Lock className="w-4 h-4" />
+            <span>Answer Locked — Option {selected || '—'}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="vice-btn-primary px-8 py-3.5 rounded-xl font-display text-2xl tracking-wider text-white cursor-pointer disabled:opacity-60"
+          >
+            {submitting ? 'LOCKING ANSWER...' : 'SUBMIT & LOCK ANSWER'}
+          </button>
+        )}
       </div>
     </div>
   );

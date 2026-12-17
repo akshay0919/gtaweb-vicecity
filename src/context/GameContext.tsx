@@ -54,7 +54,12 @@ interface GameContextValue {
   toggleSound: () => void;
   joinTeam: (name: string) => Promise<TeamDocument>;
   selectQuizCategory: (category: QuizCategory) => Promise<TeamDocument>;
-  saveMissionSuccess: (missionId: MissionId, answer: unknown, score?: number) => Promise<TeamDocument>;
+  saveMissionSuccess: (
+    missionId: MissionId,
+    answer: unknown,
+    score?: number,
+    isCorrect?: boolean
+  ) => Promise<TeamDocument>;
   finalizeHeist: () => Promise<TeamDocument>;
   resetSession: () => Promise<void>;
 }
@@ -213,14 +218,19 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const saveMissionSuccess = async (
     missionId: MissionId,
     answer: unknown,
-    score = 100
+    score = 100,
+    isCorrect = true
   ): Promise<TeamDocument> => {
     if (!team) {
       throw new Error('No active team session.');
     }
-    const updated = await completeMissionService(team, missionId, answer, score);
+    const updated = await completeMissionService(team, missionId, answer, score, isCorrect);
     setTeam(updated);
-    soundEngine.playMissionComplete();
+    if (isCorrect) {
+      soundEngine.playMissionComplete();
+    } else {
+      soundEngine.playError();
+    }
     return updated;
   };
 
