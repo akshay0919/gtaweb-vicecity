@@ -221,6 +221,20 @@ export async function setRound3Status(
   });
 }
 
+export async function fetchRound3Assignments(): Promise<Round3Assignment[]> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('round3_assignments')
+      .select('*')
+      .order('selected_card_number', { ascending: true });
+    if (error) return [];
+    return ((data as Round3AssignmentRow[] | null) ?? []).map(mapAssignmentRow);
+  }
+  return [...readLocalAssignments()].sort(
+    (a, b) => a.selectedCardNumber - b.selectedCardNumber
+  );
+}
+
 export function subscribeRound3Assignments(
   callback: (assignments: Round3Assignment[]) => void
 ): () => void {
@@ -228,12 +242,9 @@ export function subscribeRound3Assignments(
     const client = supabase;
     let active = true;
     const fetchAll = async () => {
-      const { data } = await client
-        .from('round3_assignments')
-        .select('*')
-        .order('selected_card_number', { ascending: true });
+      const list = await fetchRound3Assignments();
       if (active) {
-        callback(((data as Round3AssignmentRow[] | null) ?? []).map(mapAssignmentRow));
+        callback(list);
       }
     };
     fetchAll();
@@ -336,7 +347,7 @@ export async function claimRound3Card(
 
       if (insertRes.error.code === '23505') {
         throw new Error(
-          `Card #${String(cardNumber).padStart(2, '0')} was just claimed by another team. Please pick a different card.`
+          `Card #${String(cardNumber).padStart(2, '0')} was already chosen. Please choose another card.`
         );
       }
       throw new Error(insertRes.error.message);
@@ -355,7 +366,7 @@ export async function claimRound3Card(
   );
   if (taken) {
     throw new Error(
-      `Card #${String(cardNumber).padStart(2, '0')} was just claimed by another team. Please pick a different card.`
+      `Card #${String(cardNumber).padStart(2, '0')} was already chosen. Please choose another card.`
     );
   }
 

@@ -20,7 +20,11 @@ import {
 import { ViceBackdrop } from '../components/ViceBackdrop';
 import { useGame } from '../context/GameContext';
 import { getRound3ProblemByNumber, ROUND3_CARD_COUNT } from '../data/round3Problems';
-import { claimRound3Card, subscribeRound3Assignments } from '../services/round3Service';
+import {
+  claimRound3Card,
+  fetchRound3Assignments,
+  subscribeRound3Assignments,
+} from '../services/round3Service';
 import type { Round3Assignment } from '../types/game';
 import { soundEngine } from '../utils/sound';
 
@@ -87,13 +91,19 @@ export const Round3Page: React.FC = () => {
   const isLockedByAdmin = round3Config.status === 'locked' && !myAssignment;
 
   const handleSelectCard = async (cardNumber: number) => {
-    if (
-      !team.round3Qualified ||
-      round3Config.status === 'locked' ||
-      myAssignment ||
-      claimingCard !== null ||
-      claimedByCardMap.has(cardNumber)
-    ) {
+    if (!team.round3Qualified || round3Config.status === 'locked' || claimingCard !== null) {
+      return;
+    }
+
+    if (myAssignment) {
+      return;
+    }
+
+    if (claimedByCardMap.has(cardNumber)) {
+      soundEngine.playError();
+      setError(
+        `Card #${padCardNum(cardNumber)} was already chosen. Please choose another card.`
+      );
       return;
     }
 
@@ -113,7 +123,13 @@ export const Round3Page: React.FC = () => {
       }, 650);
     } catch (err) {
       soundEngine.playError();
-      setError(err instanceof Error ? err.message : 'Could not select this card. Try another.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Card #${padCardNum(cardNumber)} was already chosen. Please choose another card.`
+      );
+      const latest = await fetchRound3Assignments();
+      setAssignments(latest);
     } finally {
       setClaimingCard(null);
     }
@@ -173,11 +189,30 @@ export const Round3Page: React.FC = () => {
       </header>
 
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-6 space-y-6">
-        {error && (
-          <div className="px-4 py-3 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-sm">
-            {error}
-          </div>
-        )}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              role="alert"
+              className="sticky top-3 z-30 backdrop-blur-md px-4 py-3.5 rounded-2xl bg-[#2b0916]/90 border border-rose-400/70 text-rose-100 text-sm font-semibold flex items-center justify-between gap-3 shadow-[0_0_28px_rgba(244,63,94,0.4)]"
+            >
+              <div className="flex items-center gap-2.5">
+                <ShieldAlert className="w-4 h-4 text-rose-300 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-rose-200 cursor-pointer shrink-0"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* 1. Not Qualified Screen */}
         {!team.round3Qualified && (
@@ -342,8 +377,8 @@ export const Round3Page: React.FC = () => {
                 const isMine = claim?.teamId === team.id;
                 const isTakenByOther = Boolean(claim && !isMine);
                 const isClaimingThis = claimingCard === num;
-                const isDisabled =
-                  Boolean(myAssignment) || isTakenByOther || claimingCard !== null;
+                const isLockedByOwnPick = Boolean(myAssignment && !isMine);
+                const isDisabled = isLockedByOwnPick || claimingCard !== null;
 
                 const cardProblem = isMine
                   ? getRound3ProblemByNumber(claim!.assignedProblemNumber)
@@ -353,7 +388,7 @@ export const Round3Page: React.FC = () => {
                   <div key={num} style={{ perspective: '1200px' }} className="h-40 sm:h-44">
                     <motion.button
                       type="button"
-                      disabled={isDisabled && !isMine}
+                      disabled={isDisabled}
                       onClick={() => {
                         if (isMine) {
                           setProblemModalOpen(true);
@@ -367,25 +402,33 @@ export const Round3Page: React.FC = () => {
                       className={`relative w-full h-full rounded-2xl text-left focus:outline-none ${
                         isMine
                           ? 'cursor-pointer'
-                          : isDisabled
+                          : isTakenByOther
                             ? 'cursor-not-allowed'
-                            : 'cursor-pointer group'
+                            : isDisabled
+                              ? 'cursor-not-allowed'
+                              : 'cursor-pointer group'
                       }`}
                     >
-                      {/* Card Front: Initially shows only its number */}
+                      {/* Card Front: All 15 in order 01..15 */}
                       <div
                         style={{ backfaceVisibility: 'hidden' }}
-                        className={`absolute inset-0 rounded-2xl border p-4 flex flex-col items-center justify-center transition ${
+                        className={`absolute inset-0 rounded-2xl border p-3.5 flex flex-col items-center justify-center transition ${
                           isTakenByOther
-                            ? 'bg-black/65 border-white/10 opacity-40'
+                            ? 'bg-rose-950/35 border-rose-500/45 opacity-80'
                             : isClaimingThis
                               ? 'bg-[#ff2a85]/25 border-[#ff2a85] shadow-[0_0_28px_rgba(255,42,133,0.45)]'
-                              : isDisabled
+                              : isLockedByOwnPick
                                 ? 'bg-black/45 border-white/10 opacity-45'
                                 : 'bg-gradient-to-br from-[#190a36]/95 via-[#0d0820]/95 to-black/90 border-[#00f5d4]/45 hover:border-[#ff2a85] hover:shadow-[0_0_30px_rgba(255,42,133,0.38)]'
                         }`}
                       >
-                        <div className="font-display text-5xl sm:text-6xl tracking-wider text-white group-hover:text-[#00f5d4] transition">
+                        <div
+                          className={`font-display text-5xl sm:text-6xl tracking-wider transition ${
+                            isTakenByOther
+                              ? 'text-white/45 line-through decoration-rose-400/70'
+                              : 'text-white group-hover:text-[#00f5d4]'
+                          }`}
+                        >
                           {padCardNum(num)}
                         </div>
                         {isClaimingThis && (
@@ -395,9 +438,14 @@ export const Round3Page: React.FC = () => {
                           </div>
                         )}
                         {isTakenByOther && (
-                          <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[10px] font-mono-tech text-white/75 uppercase max-w-full truncate">
-                            <Lock className="w-2.5 h-2.5 shrink-0" />
-                            <span className="truncate">{claim?.teamName}</span>
+                          <div className="mt-2 flex flex-col items-center gap-1 text-center max-w-full">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-500/25 border border-rose-400/50 text-[10px] font-mono-tech font-bold text-rose-200 uppercase">
+                              <Lock className="w-2.5 h-2.5 shrink-0" />
+                              <span>Already Chosen</span>
+                            </span>
+                            <span className="text-[10px] font-mono-tech text-white/65 truncate max-w-full">
+                              Choose another
+                            </span>
                           </div>
                         )}
                       </div>
