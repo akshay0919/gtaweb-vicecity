@@ -407,43 +407,52 @@ export async function saveRoundSetting(
       total_questions: updated.totalQuestions,
       updated_at: updated.updatedAt,
     };
-    const { error } = await supabase.from('round_settings').upsert(row);
-    if (error) throw new Error(error.message);
 
+    const rowsToUpsert: RoundSettingRow[] = [row];
     if (updated.id === 'round1') {
       const qSec = Math.max(
         5,
         Math.round(updated.perQuestionSeconds ?? DEFAULT_ROUND1_QUESTION_SECONDS)
       );
-      const timerRow: RoundSettingRow = {
+      rowsToUpsert.push({
         id: ROUND1_QUESTION_TIMER_ID,
         title: 'Round 1 Per-Question Timer (sec)',
         description: 'Stores Round 1 per-question timer duration in seconds inside duration_minutes.',
         duration_minutes: qSec,
         total_questions: updated.totalQuestions,
         updated_at: updated.updatedAt,
-      };
-      const { error: qTimerErr } = await supabase.from('round_settings').upsert(timerRow);
-      if (qTimerErr) throw new Error(qTimerErr.message);
+      });
       updated.perQuestionSeconds = qSec;
     }
+
+    const { error } = await supabase.from('round_settings').upsert(rowsToUpsert);
+    if (error) throw new Error(error.message);
   } else {
     const all = readLocalRoundSettings();
     all[updated.id] = updated;
     writeLocalRoundSettings(all);
   }
 
-  // If round has not started yet, reflect updated duration onto event_state immediately
+  // Only sync duration onto event_state when durationMinutes actually changed
   if (currentState) {
-    if (updated.id === 'round1' && currentState.round1Status !== 'active') {
+    const targetMs = updated.durationMinutes * 60 * 1000;
+    if (
+      updated.id === 'round1' &&
+      currentState.round1Status !== 'active' &&
+      currentState.round1DurationMs !== targetMs
+    ) {
       await saveGlobalEventState({
         ...currentState,
-        round1DurationMs: updated.durationMinutes * 60 * 1000,
+        round1DurationMs: targetMs,
       });
-    } else if (updated.id === 'round2' && currentState.round2Status !== 'active') {
+    } else if (
+      updated.id === 'round2' &&
+      currentState.round2Status !== 'active' &&
+      currentState.round2DurationMs !== targetMs
+    ) {
       await saveGlobalEventState({
         ...currentState,
-        round2DurationMs: updated.durationMinutes * 60 * 1000,
+        round2DurationMs: targetMs,
       });
     }
   }
