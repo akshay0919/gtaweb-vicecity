@@ -78,10 +78,16 @@ export function subscribeRoundTimers(
     const client = supabase;
     let active = true;
 
+    let currentTimers: Record<'round1' | 'round2', RoundTimer> = {
+      round1: { ...DEFAULT_ROUND_TIMERS.round1 },
+      round2: { ...DEFAULT_ROUND_TIMERS.round2 },
+    };
+
     const fetchTimers = async () => {
+      if (document.hidden) return;
       const { data, error } = await client.from('round_timers').select('*');
-      if (!active) return;
-      if (error || !data || data.length === 0) {
+      if (!active || error) return;
+      if (!data || data.length === 0) {
         callback({ ...DEFAULT_ROUND_TIMERS });
         return;
       }
@@ -94,7 +100,8 @@ export function subscribeRoundTimers(
           next[row.round_name] = mapTimerRow(row);
         }
       });
-      callback(next);
+      currentTimers = next;
+      callback(currentTimers);
     };
 
     fetchTimers();
@@ -104,13 +111,21 @@ export function subscribeRoundTimers(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'round_timers' },
-        () => {
-          fetchTimers();
+        (payload) => {
+          if (!active) return;
+          const row = payload.new as RoundTimerRow | undefined;
+          if (row && (row.round_name === 'round1' || row.round_name === 'round2')) {
+            currentTimers = {
+              ...currentTimers,
+              [row.round_name]: mapTimerRow(row),
+            };
+            callback(currentTimers);
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchTimers, 2500);
+    const pollId = window.setInterval(fetchTimers, 15000);
 
     return () => {
       active = false;

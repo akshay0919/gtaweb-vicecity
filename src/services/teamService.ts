@@ -278,12 +278,13 @@ export function subscribeTeam(
     const client = supabase;
     let active = true;
     const fetchCurrent = async () => {
-      const { data } = await client
+      if (document.hidden) return;
+      const { data, error } = await client
         .from('teams')
         .select('*')
         .eq('id', teamId)
         .maybeSingle<TeamRow>();
-      if (active) {
+      if (active && !error) {
         if (!data) {
           clearMissionDrafts();
         }
@@ -297,13 +298,22 @@ export function subscribeTeam(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'teams', filter: `id=eq.${teamId}` },
-        () => {
-          fetchCurrent();
+        (payload) => {
+          if (!active) return;
+          if (payload.eventType === 'DELETE') {
+            clearMissionDrafts();
+            callback(null);
+            return;
+          }
+          const row = payload.new as TeamRow | undefined;
+          if (row && row.id) {
+            callback(mapTeamRow(row));
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchCurrent, 4000);
+    const pollId = window.setInterval(fetchCurrent, 20000);
 
     return () => {
       active = false;
@@ -464,13 +474,18 @@ export function subscribeAllTeams(callback: (teams: TeamDocument[]) => void): ()
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
+    let currentTeams: TeamDocument[] = [];
+    let debounceTimer: number | null = null;
+
     const fetchAll = async () => {
-      const { data } = await client
+      if (document.hidden) return;
+      const { data, error } = await client
         .from('teams')
         .select('*')
         .order('created_at', { ascending: false });
-      if (active) {
-        callback(((data as TeamRow[] | null) ?? []).map(mapTeamRow));
+      if (active && !error) {
+        currentTeams = ((data as TeamRow[] | null) ?? []).map(mapTeamRow);
+        callback(currentTeams);
       }
     };
     fetchAll();
@@ -480,16 +495,42 @@ export function subscribeAllTeams(callback: (teams: TeamDocument[]) => void): ()
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'teams' },
-        () => {
-          fetchAll();
+        (payload) => {
+          if (!active) return;
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | undefined)?.id;
+            if (oldId) {
+              currentTeams = currentTeams.filter((t) => t.id !== oldId);
+              callback(currentTeams);
+            } else if (debounceTimer === null) {
+              debounceTimer = window.setTimeout(() => {
+                debounceTimer = null;
+                fetchAll();
+              }, 1200);
+            }
+            return;
+          }
+          const row = payload.new as TeamRow | undefined;
+          if (!row || !row.id) return;
+          const mapped = mapTeamRow(row);
+          const idx = currentTeams.findIndex((t) => t.id === mapped.id);
+          if (idx >= 0) {
+            const next = [...currentTeams];
+            next[idx] = mapped;
+            currentTeams = next;
+          } else {
+            currentTeams = [mapped, ...currentTeams];
+          }
+          callback(currentTeams);
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchAll, 4000);
+    const pollId = window.setInterval(fetchAll, 20000);
 
     return () => {
       active = false;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       window.clearInterval(pollId);
       client.removeChannel(channel);
     };
@@ -571,12 +612,13 @@ export function subscribeEventConfig(callback: (config: EventConfig) => void): (
     const client = supabase;
     let active = true;
     const fetchConfig = async () => {
-      const { data } = await client
+      if (document.hidden) return;
+      const { data, error } = await client
         .from('event_config')
         .select('*')
         .eq('id', 'config')
         .maybeSingle<EventConfigRow>();
-      if (active) {
+      if (active && !error) {
         callback(data ? mapEventRow(data) : DEFAULT_EVENT_CONFIG);
       }
     };
@@ -587,13 +629,17 @@ export function subscribeEventConfig(callback: (config: EventConfig) => void): (
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'event_config', filter: 'id=eq.config' },
-        () => {
-          fetchConfig();
+        (payload) => {
+          if (!active) return;
+          const row = payload.new as EventConfigRow | undefined;
+          if (row && row.id) {
+            callback(mapEventRow(row));
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchConfig, 4000);
+    const pollId = window.setInterval(fetchConfig, 20000);
 
     return () => {
       active = false;

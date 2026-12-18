@@ -119,13 +119,14 @@ export function subscribeRound3Config(callback: (cfg: Round3Config) => void): ()
     const client = supabase;
     let active = true;
     const fetchCfg = async () => {
+      if (document.hidden) return;
       const { data, error } = await client
         .from('round_settings')
         .select('*')
         .eq('id', ROUND3_CONFIG_ID)
         .maybeSingle<RoundSettingRow>();
-      if (!active) return;
-      if (error || !data) {
+      if (!active || error) return;
+      if (!data) {
         callback(DEFAULT_ROUND3_CONFIG);
       } else {
         callback(mapConfigRow(data));
@@ -138,13 +139,17 @@ export function subscribeRound3Config(callback: (cfg: Round3Config) => void): ()
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'round_settings', filter: `id=eq.${ROUND3_CONFIG_ID}` },
-        () => {
-          fetchCfg();
+        (payload) => {
+          if (!active) return;
+          const row = payload.new as RoundSettingRow | undefined;
+          if (row && row.id) {
+            callback(mapConfigRow(row));
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchCfg, 3500);
+    const pollId = window.setInterval(fetchCfg, 20000);
 
     return () => {
       active = false;
@@ -226,10 +231,15 @@ export function subscribeRound3Assignments(
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
+    let currentAssignments: Round3Assignment[] = [];
+    let debounceTimer: number | null = null;
+
     const fetchAll = async () => {
+      if (document.hidden) return;
       const list = await fetchRound3Assignments();
       if (active) {
-        callback(list);
+        currentAssignments = list;
+        callback(currentAssignments);
       }
     };
     fetchAll();
@@ -239,16 +249,44 @@ export function subscribeRound3Assignments(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'round3_assignments' },
-        () => {
-          fetchAll();
+        (payload) => {
+          if (!active) return;
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | undefined)?.id;
+            if (oldId) {
+              currentAssignments = currentAssignments.filter((a) => a.id !== oldId);
+              callback(currentAssignments);
+            } else if (debounceTimer === null) {
+              debounceTimer = window.setTimeout(() => {
+                debounceTimer = null;
+                fetchAll();
+              }, 1200);
+            }
+            return;
+          }
+          const row = payload.new as Round3AssignmentRow | undefined;
+          if (!row || !row.id) return;
+          const mapped = mapAssignmentRow(row);
+          const idx = currentAssignments.findIndex((a) => a.id === mapped.id);
+          if (idx >= 0) {
+            const next = [...currentAssignments];
+            next[idx] = mapped;
+            currentAssignments = next;
+          } else {
+            currentAssignments = [...currentAssignments, mapped].sort(
+              (a, b) => a.selectedCardNumber - b.selectedCardNumber
+            );
+          }
+          callback(currentAssignments);
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchAll, 2500);
+    const pollId = window.setInterval(fetchAll, 15000);
 
     return () => {
       active = false;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       window.clearInterval(pollId);
       client.removeChannel(channel);
     };

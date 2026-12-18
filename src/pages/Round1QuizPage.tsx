@@ -20,14 +20,20 @@ import { ViceBackdrop } from '../components/ViceBackdrop';
 import { useGame } from '../context/GameContext';
 import { getCodeQuestionsByCategory } from '../data/defaultQuizQuestions';
 import {
+  computeQuizScore,
   extractSnapshotResult,
   getOrCreateQuizAttempt,
-  markQuestionNotAnswered,
-  saveQuizAnswer,
+  saveQuizRecoveryBackup,
   submitQuizAttempt,
   subscribeTeamQuizAttempt,
+  syncQuizSnapshotToRemote,
 } from '../services/quizService';
-import type { QuizAttempt, QuizOptionKey, QuizQuestion } from '../types/game';
+import type {
+  QuizAttempt,
+  QuizOptionKey,
+  QuizQuestion,
+  QuizQuestionResultEntry,
+} from '../types/game';
 import { soundEngine } from '../utils/sound';
 
 function formatDurationSec(sec: number): string {
@@ -84,19 +90,25 @@ export const Round1QuizPage: React.FC = () => {
   const category = team?.quizCategory ?? null;
   const catLabel = category === 'second_year' ? 'Second Year' : 'First Year';
 
+  const teamId = team?.id ?? null;
+  const teamName = team?.name ?? '';
+
   // Load questions strictly from frontend code (no Supabase query) and shuffle per team
   const questions = useMemo(() => {
-    if (!category || !team) return [];
+    if (!category || !teamId) return [];
     const limit = roundSettings.round1.totalQuestions || 30;
     const baseList = getCodeQuestionsByCategory(category).slice(0, limit);
-    return shuffleQuestionsForTeam(baseList, team.id);
-  }, [category, team, roundSettings.round1.totalQuestions]);
+    return shuffleQuestionsForTeam(baseList, teamId);
+  }, [category, teamId, roundSettings.round1.totalQuestions]);
 
   const [attempt, setAttempt] = useState<QuizAttempt | null>(null);
+  const [attemptInitLoading, setAttemptInitLoading] = useState(false);
+  const [initRetryNonce, setInitRetryNonce] = useState(0);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState<number>(perQuestionSec);
   const [feedback, setFeedback] = useState<QuestionFeedbackState | null>(null);
   const [savingOption, setSavingOption] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const autoSubmittedRef = useRef(false);
@@ -110,6 +122,7 @@ export const Round1QuizPage: React.FC = () => {
   const activePerQuestionSecRef = useRef<number>(perQuestionSec);
   const isAdvancingRef = useRef(false);
   const advanceTimerRef = useRef<number | null>(null);
+  const syncChainRef = useRef<Promise<void>>(Promise.resolve());
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -157,29 +170,52 @@ export const Round1QuizPage: React.FC = () => {
     }
   }, [loading, team, r1Status, isCategoryLocked, attempt?.completed, navigate]);
 
-  // Subscribe / initialize team's single QuizAttempt in Supabase
+  // Subscribe / initialize team's single QuizAttempt in Supabase (depends ONLY on primitive teamId, never team object!)
   useEffect(() => {
-    if (!team || !category) return;
-    const unsubAttempt = subscribeTeamQuizAttempt(team.id, (existing) => {
-      if (existing) {
-        setAttempt(existing);
-        latestAttemptRef.current = existing;
+    if (!teamId || !category) return;
+    const unsubAttempt = subscribeTeamQuizAttempt(teamId, (incoming) => {
+      if (!incoming) return;
+      const local = latestAttemptRef.current;
+      // Never let a lagging server snapshot overwrite newer optimistic answers unless completed
+      if (
+        local &&
+        !incoming.completed &&
+        Object.keys(local.answersSnapshot).length > Object.keys(incoming.answersSnapshot).length
+      ) {
+        return;
       }
+      setAttempt(incoming);
+      latestAttemptRef.current = incoming;
     });
 
-    if (isActive && questions.length > 0) {
+    if (isActive && questions.length > 0 && team) {
+      setAttemptInitLoading(true);
+      setError(null);
       getOrCreateQuizAttempt(team, questions.length, category)
         .then((att) => {
-          setAttempt(att);
-          latestAttemptRef.current = att;
+          if (!mountedRef.current) return;
+          const local = latestAttemptRef.current;
+          const merged =
+            local &&
+            !att.completed &&
+            Object.keys(local.answersSnapshot).length > Object.keys(att.answersSnapshot).length
+              ? local
+              : att;
+          setAttempt(merged);
+          latestAttemptRef.current = merged;
         })
         .catch((err) => {
+          if (!mountedRef.current) return;
           setError(err instanceof Error ? err.message : 'Unable to initialize quiz session.');
+        })
+        .finally(() => {
+          if (mountedRef.current) setAttemptInitLoading(false);
         });
     }
 
     return () => unsubAttempt();
-  }, [team, category, isActive, questions.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamId, teamName, category, isActive, questions.length, initRetryNonce]);
 
   // On initial load / refresh, jump directly to first unvisited question (no backtracking / no skipping)
   useEffect(() => {
@@ -195,40 +231,74 @@ export const Round1QuizPage: React.FC = () => {
       setCurrentIndex(questions.length - 1);
       currentIndexRef.current = questions.length - 1;
       if (!attempt.completed && !autoSubmittedRef.current) {
-        autoSubmittedRef.current = true;
-        const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? attempt.startedAt;
-        const elapsedSec = Math.max(0, Math.round((Date.now() - startRef) / 1000));
-        submitQuizAttempt(attempt, questions, elapsedSec)
-          .then((done) => {
-            setAttempt(done);
-            latestAttemptRef.current = done;
-          })
-          .catch(() => {});
+        void finalizeQuizSubmission(attempt);
       }
     }
-  }, [attempt, questions, r1Timer.startedAt, globalEventState.round1StartedAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt, questions]);
 
   // Auto-submit if Admin explicitly ends Round 1 mid-quiz
   useEffect(() => {
     if (!attempt || attempt.completed || autoSubmittedRef.current) return;
     if (isEnded) {
-      autoSubmittedRef.current = true;
       if (advanceTimerRef.current !== null) {
         window.clearTimeout(advanceTimerRef.current);
       }
-      const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? attempt.startedAt;
-      const elapsedSec = Math.max(0, Math.round((Date.now() - startRef) / 1000));
-      submitQuizAttempt(attempt, questions, elapsedSec)
-        .then((done) => {
-          setAttempt(done);
-          latestAttemptRef.current = done;
-          soundEngine.playHeistSubmit();
-        })
-        .catch(() => {});
+      void finalizeQuizSubmission(latestAttemptRef.current ?? attempt);
     }
-  }, [attempt, isEnded, questions, r1Timer.startedAt, globalEventState.round1StartedAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt, isEnded]);
 
   const currentQuestion = questions[currentIndex] ?? null;
+
+  // Serialized non-blocking background persistence so rapid/50-team Supabase hiccups never freeze transitions
+  const enqueueSnapshotPersist = (nextAttempt: QuizAttempt, list: QuizQuestion[]) => {
+    syncChainRef.current = syncChainRef.current
+      .then(async () => {
+        const snapshotToSync = latestAttemptRef.current ?? nextAttempt;
+        if (snapshotToSync.completed) return;
+        await syncQuizSnapshotToRemote(snapshotToSync, list);
+      })
+      .catch(() => {
+        // Answer remains in latestAttemptRef & local recovery backup; retried on next save & final submit
+      });
+  };
+
+  // Final submission helper with pending-queue flush and safe retry recovery
+  const finalizeQuizSubmission = async (workingAttempt: QuizAttempt | null) => {
+    if (!mountedRef.current || !workingAttempt || workingAttempt.completed) return;
+    if (autoSubmittedRef.current) return;
+
+    autoSubmittedRef.current = true;
+    setSubmitFailed(false);
+    setError(null);
+
+    try {
+      await Promise.race([
+        syncChainRef.current,
+        new Promise((resolve) => window.setTimeout(resolve, 2000)),
+      ]);
+      const latest = latestAttemptRef.current ?? workingAttempt;
+      const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? latest.startedAt;
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startRef) / 1000));
+      const done = await submitQuizAttempt(latest, questionsRef.current, elapsedSec);
+      if (mountedRef.current) {
+        setAttempt(done);
+        latestAttemptRef.current = done;
+        soundEngine.playHeistSubmit();
+      }
+    } catch (err) {
+      autoSubmittedRef.current = false;
+      if (mountedRef.current) {
+        setSubmitFailed(true);
+        setError(
+          err instanceof Error
+            ? `Failed to submit quiz (${err.message}). Click Retry Final Submit.`
+            : 'Failed to submit quiz due to server load. Click Retry Final Submit.'
+        );
+      }
+    }
+  };
 
   // Advance safely to next question or submit after Q30 (immune to polling/attempt re-renders)
   const moveNextOrSubmit = async (workingAttempt: QuizAttempt | null) => {
@@ -246,54 +316,47 @@ export const Round1QuizPage: React.FC = () => {
       questionDeadlineRef.current = null;
       pausedRemainingMsRef.current = null;
       setFeedback(null);
+      setSavingOption(false);
       setSecondsLeft(activePerQuestionSecRef.current);
       setCurrentIndex(nextIdx);
       return;
     }
 
     // Final question finished -> automatically submit quiz
-    if (autoSubmittedRef.current) return;
-    autoSubmittedRef.current = true;
-    const startRef = r1Timer.startedAt ?? globalEventState.round1StartedAt ?? workingAttempt.startedAt;
-    const elapsedSec = Math.max(1, Math.round((Date.now() - startRef) / 1000));
-    try {
-      const done = await submitQuizAttempt(workingAttempt, list, elapsedSec);
-      if (mountedRef.current) {
-        setAttempt(done);
-        latestAttemptRef.current = done;
-        soundEngine.playHeistSubmit();
-      }
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Failed to submit quiz.');
-      }
-    }
+    await finalizeQuizSubmission(workingAttempt);
   };
 
   // Case 2 handler: Timer reached 0 before user selected an option
-  const handleQuestionTimeout = async (timedOutQuestion: QuizQuestion) => {
+  const handleQuestionTimeout = (timedOutQuestion: QuizQuestion) => {
     if (!mountedRef.current || isAdvancingRef.current) return;
     isAdvancingRef.current = true;
     setSecondsLeft(0);
     setFeedback({ selectedOption: null, isCorrect: false, isTimedOut: true });
 
-    let latest = latestAttemptRef.current;
-    if (latest && !latest.completed) {
-      try {
-        latest = await markQuestionNotAnswered(latest, timedOutQuestion, questionsRef.current);
-        if (mountedRef.current) {
-          setAttempt(latest);
-          latestAttemptRef.current = latest;
-        }
-      } catch (err) {
-        if (mountedRef.current) {
-          setError(err instanceof Error ? err.message : 'Failed to record question timeout.');
-        }
-      }
+    const latest = latestAttemptRef.current;
+    if (latest && !latest.completed && !latest.answersSnapshot[timedOutQuestion.id]) {
+      const entry: QuizQuestionResultEntry = {
+        questionId: timedOutQuestion.id,
+        selectedOption: null,
+        status: 'not_answered',
+        points: 0,
+      };
+      const optimistic: QuizAttempt = {
+        ...latest,
+        answersSnapshot: {
+          ...latest.answersSnapshot,
+          [timedOutQuestion.id]: entry,
+        },
+        totalQuestions: questionsRef.current.length,
+      };
+      optimistic.score = computeQuizScore(optimistic.answersSnapshot, questionsRef.current);
+      latestAttemptRef.current = optimistic;
+      setAttempt(optimistic);
+      saveQuizRecoveryBackup(optimistic);
+      enqueueSnapshotPersist(optimistic, questionsRef.current);
     }
 
     if (mountedRef.current) {
-      // Immediately advance to next question (brief 350ms frame so user sees 0 -> next question reset cleanly)
       advanceTimerRef.current = window.setTimeout(() => {
         moveNextOrSubmit(latestAttemptRef.current);
       }, 350);
@@ -407,8 +470,8 @@ export const Round1QuizPage: React.FC = () => {
     );
   }
 
-  // Case 1 handler: Participant selects an option before timer ends
-  const handleSelectOption = async (option: QuizOptionKey) => {
+  // Case 1 handler: Participant selects an option before timer ends (optimistic + non-blocking sync!)
+  const handleSelectOption = (option: QuizOptionKey) => {
     if (
       !attempt ||
       attempt.completed ||
@@ -433,27 +496,45 @@ export const Round1QuizPage: React.FC = () => {
     } else {
       soundEngine.playError();
     }
-
     setError(null);
-    setSavingOption(true);
-    try {
-      const updated = await saveQuizAnswer(attempt, currentQuestion, option, questions);
-      if (mountedRef.current) {
-        setAttempt(updated);
-        latestAttemptRef.current = updated;
-      }
-    } catch (err) {
-      if (mountedRef.current) {
-        soundEngine.playError();
-        setError(err instanceof Error ? err.message : 'Failed to save answer.');
-      }
-    } finally {
-      if (mountedRef.current) {
-        setSavingOption(false);
-      }
-    }
 
-    // Wait 2.5 seconds for feedback, then immediately advance with fresh timer (discard remaining time)
+    const entry: QuizQuestionResultEntry = {
+      questionId: currentQuestion.id,
+      selectedOption: option,
+      status: isCorrect ? 'correct' : 'wrong',
+      points: isCorrect ? currentQuestion.points || 100 : 0,
+    };
+
+    const baseAttempt = latestAttemptRef.current ?? attempt;
+    const optimistic: QuizAttempt = {
+      ...baseAttempt,
+      answersSnapshot: {
+        ...baseAttempt.answersSnapshot,
+        [currentQuestion.id]: entry,
+      },
+      totalQuestions: questionsRef.current.length,
+    };
+    optimistic.score = computeQuizScore(optimistic.answersSnapshot, questionsRef.current);
+
+    latestAttemptRef.current = optimistic;
+    setAttempt(optimistic);
+    saveQuizRecoveryBackup(optimistic);
+
+    setSavingOption(true);
+    syncChainRef.current = syncChainRef.current
+      .then(async () => {
+        const snapshotToSync = latestAttemptRef.current ?? optimistic;
+        if (snapshotToSync.completed) return;
+        await syncQuizSnapshotToRemote(snapshotToSync, questionsRef.current);
+      })
+      .catch(() => {
+        // Backup remains in latestAttemptRef & localStorage; final submit will sync all answers
+      })
+      .finally(() => {
+        if (mountedRef.current) setSavingOption(false);
+      });
+
+    // Never block 2.5s feedback -> next question on network hiccups
     if (mountedRef.current) {
       advanceTimerRef.current = window.setTimeout(() => {
         moveNextOrSubmit(latestAttemptRef.current);
@@ -570,8 +651,53 @@ export const Round1QuizPage: React.FC = () => {
       <main className="relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-5 flex flex-col lg:flex-row gap-5 items-stretch lg:items-start">
         <div className="flex-1 min-w-0 flex flex-col">
           {error && (
-            <div className="mb-4 px-4 py-3 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-sm">
-              {error}
+            <div className="mb-4 px-4 py-3 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-sm flex flex-wrap items-center justify-between gap-3">
+              <span>{error}</span>
+              {submitFailed && !attempt?.completed && (
+                <button
+                  type="button"
+                  onClick={() => finalizeQuizSubmission(latestAttemptRef.current)}
+                  className="px-4 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-mono-tech font-bold uppercase cursor-pointer"
+                >
+                  Retry Final Submit
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Active but attempt still initializing or failed initial load */}
+          {isActive && !isEnded && !attempt && (
+            <div className="max-w-xl mx-auto mt-6 glass-panel-pink rounded-3xl p-8 text-center space-y-4">
+              {attemptInitLoading ? (
+                <>
+                  <Loader2 className="w-10 h-10 animate-spin text-[#00f5d4] mx-auto" />
+                  <h2 className="font-display text-3xl text-white tracking-wider">
+                    Connecting Quiz Session...
+                  </h2>
+                  <p className="text-xs font-mono-tech text-white/65">
+                    Establishing your Round 1 slot in Supabase.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="font-display text-3xl text-rose-200 tracking-wider">
+                    Connection Interrupted
+                  </h2>
+                  <p className="text-xs text-white/75">
+                    High traffic delayed your quiz session startup. Tap below to reconnect.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setInitRetryNonce((n) => n + 1);
+                    }}
+                    className="vice-btn-cyan px-7 py-3 rounded-xl font-display text-2xl tracking-wider cursor-pointer"
+                  >
+                    RETRY CONNECTION
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -826,7 +952,7 @@ export const Round1QuizPage: React.FC = () => {
                       <button
                         key={opt.key}
                         type="button"
-                        disabled={Boolean(feedback) || savingOption || isPaused || isEnded || secondsLeft <= 0}
+                        disabled={Boolean(feedback) || isPaused || isEnded || secondsLeft <= 0}
                         onClick={() => handleSelectOption(opt.key)}
                         className={`w-full text-left p-4 rounded-2xl border transition flex items-center justify-between gap-4 disabled:cursor-not-allowed cursor-pointer ${btnClasses}`}
                       >

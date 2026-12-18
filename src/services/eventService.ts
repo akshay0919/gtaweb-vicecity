@@ -176,13 +176,14 @@ export function subscribeGlobalEventState(
     const client = supabase;
     let active = true;
     const fetchState = async () => {
+      if (document.hidden) return;
       const { data, error } = await client
         .from('event_state')
         .select('*')
         .eq('id', 'global')
         .maybeSingle<EventStateRow>();
-      if (!active) return;
-      if (error || !data) {
+      if (!active || error) return;
+      if (!data) {
         callback(DEFAULT_GLOBAL_EVENT_STATE);
       } else {
         callback(mapEventStateRow(data));
@@ -195,13 +196,19 @@ export function subscribeGlobalEventState(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'event_state', filter: 'id=eq.global' },
-        () => {
-          fetchState();
+        (payload) => {
+          if (!active) return;
+          const row = payload.new as EventStateRow | undefined;
+          if (row && row.id) {
+            callback(mapEventStateRow(row));
+          } else {
+            fetchState();
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchState, 4000);
+    const pollId = window.setInterval(fetchState, 15000);
 
     return () => {
       active = false;
@@ -288,10 +295,17 @@ export function subscribeRoundSettings(
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
+    let currentMapped: Record<'round1' | 'round2', RoundSetting> = {
+      round1: { ...DEFAULT_ROUND_SETTINGS.round1 },
+      round2: { ...DEFAULT_ROUND_SETTINGS.round2 },
+    };
+    let currentPerQuestionSec = DEFAULT_ROUND1_QUESTION_SECONDS;
+
     const fetchSettings = async () => {
+      if (document.hidden) return;
       const { data, error } = await client.from('round_settings').select('*');
-      if (!active) return;
-      if (error || !data || data.length === 0) {
+      if (!active || error) return;
+      if (!data || data.length === 0) {
         callback(DEFAULT_ROUND_SETTINGS);
         return;
       }
@@ -307,8 +321,10 @@ export function subscribeRoundSettings(
           mapped[row.id] = mapRoundSettingRow(row);
         }
       });
+      currentPerQuestionSec = perQuestionSec;
       mapped.round1 = { ...mapped.round1, perQuestionSeconds: perQuestionSec };
-      callback(mapped);
+      currentMapped = mapped;
+      callback(currentMapped);
     };
     fetchSettings();
 
@@ -317,13 +333,33 @@ export function subscribeRoundSettings(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'round_settings' },
-        () => {
-          fetchSettings();
+        (payload) => {
+          if (!active) return;
+          const row = payload.new as RoundSettingRow | undefined;
+          if (!row || !row.id) return;
+          if (row.id === ROUND1_QUESTION_TIMER_ID) {
+            currentPerQuestionSec = Math.max(
+              5,
+              Number(row.duration_minutes) || DEFAULT_ROUND1_QUESTION_SECONDS
+            );
+            currentMapped = {
+              ...currentMapped,
+              round1: { ...currentMapped.round1, perQuestionSeconds: currentPerQuestionSec },
+            };
+            callback(currentMapped);
+          } else if (row.id === 'round1' || row.id === 'round2') {
+            const nextRow = mapRoundSettingRow(row);
+            if (row.id === 'round1') {
+              nextRow.perQuestionSeconds = currentPerQuestionSec;
+            }
+            currentMapped = { ...currentMapped, [row.id]: nextRow };
+            callback(currentMapped);
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchSettings, 6000);
+    const pollId = window.setInterval(fetchSettings, 20000);
 
     return () => {
       active = false;
@@ -418,13 +454,18 @@ export function subscribeRound1CategoryStatuses(
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
+    let currentStatuses: Record<QuizCategory, RoundControlStatus> = {
+      ...DEFAULT_ROUND1_CATEGORY_STATUS,
+    };
+
     const fetchStatuses = async () => {
+      if (document.hidden) return;
       const { data, error } = await client
         .from('round_settings')
         .select('*')
         .in('id', [ROUND1_CAT_FIRST_YEAR_ID, ROUND1_CAT_SECOND_YEAR_ID]);
-      if (!active) return;
-      if (error || !data) {
+      if (!active || error) return;
+      if (!data) {
         callback(DEFAULT_ROUND1_CATEGORY_STATUS);
         return;
       }
@@ -439,7 +480,8 @@ export function subscribeRound1CategoryStatuses(
           next.second_year = status;
         }
       });
-      callback(next);
+      currentStatuses = next;
+      callback(currentStatuses);
     };
     fetchStatuses();
 
@@ -448,13 +490,26 @@ export function subscribeRound1CategoryStatuses(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'round_settings' },
-        () => {
-          fetchStatuses();
+        (payload) => {
+          if (!active) return;
+          const row = payload.new as RoundSettingRow | undefined;
+          if (!row) return;
+          const status = row.description as RoundControlStatus;
+          if (status !== 'locked' && status !== 'unlocked' && status !== 'active' && status !== 'ended') {
+            return;
+          }
+          if (row.id === ROUND1_CAT_FIRST_YEAR_ID) {
+            currentStatuses = { ...currentStatuses, first_year: status };
+            callback(currentStatuses);
+          } else if (row.id === ROUND1_CAT_SECOND_YEAR_ID) {
+            currentStatuses = { ...currentStatuses, second_year: status };
+            callback(currentStatuses);
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchStatuses, 5000);
+    const pollId = window.setInterval(fetchStatuses, 20000);
 
     return () => {
       active = false;

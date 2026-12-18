@@ -27,8 +27,42 @@ interface QuizAttemptRow {
 
 const LOCAL_ATTEMPTS_KEY = 'gta_vice_quiz_attempts_v1';
 const LOCAL_ATTEMPTS_EVENT = 'gta-local-quiz-attempts-updated';
+const LOCAL_RECOVERY_PREFIX = 'gta_vice_quiz_recovery_v1_';
 
 let quizSeq = 0;
+
+function isTransientError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('fetch') ||
+    lower.includes('network') ||
+    lower.includes('timeout') ||
+    lower.includes('429') ||
+    lower.includes('502') ||
+    lower.includes('503') ||
+    lower.includes('504') ||
+    lower.includes('rate') ||
+    lower.includes('connection')
+  );
+}
+
+async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (i === maxAttempts - 1 || !isTransientError(msg)) {
+        throw err;
+      }
+      const jitter = Math.floor(Math.random() * 250);
+      await new Promise((r) => window.setTimeout(r, 400 * (i + 1) + jitter));
+    }
+  }
+  throw lastErr;
+}
 
 function mapAttemptRow(row: QuizAttemptRow): QuizAttempt {
   return {
@@ -45,6 +79,46 @@ function mapAttemptRow(row: QuizAttemptRow): QuizAttempt {
     completed: Boolean(row.completed),
     answersSnapshot: row.answers_snapshot ?? {},
   };
+}
+
+export function saveQuizRecoveryBackup(attempt: QuizAttempt): void {
+  try {
+    localStorage.setItem(
+      `${LOCAL_RECOVERY_PREFIX}${attempt.teamId}`,
+      JSON.stringify({
+        attemptId: attempt.id,
+        answersSnapshot: attempt.answersSnapshot,
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadQuizRecoveryBackup(
+  teamId: string,
+  attemptId: string
+): Record<string, QuizSnapshotValue> | null {
+  try {
+    const raw = localStorage.getItem(`${LOCAL_RECOVERY_PREFIX}${teamId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      attemptId?: string;
+      answersSnapshot?: Record<string, QuizSnapshotValue>;
+    };
+    if (parsed.attemptId !== attemptId || !parsed.answersSnapshot) return null;
+    return parsed.answersSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function clearQuizRecoveryBackup(teamId: string): void {
+  try {
+    localStorage.removeItem(`${LOCAL_RECOVERY_PREFIX}${teamId}`);
+  } catch {
+    // ignore
+  }
 }
 
 function readLocalAttempts(): Record<string, QuizAttempt> {
@@ -124,41 +198,60 @@ export async function getOrCreateQuizAttempt(
   const lockedCategory: QuizCategory = team.quizCategory ?? category;
 
   if (isSupabaseConfigured && supabase) {
-    const { data: existing, error: fetchErr } = await supabase
-      .from('quiz_attempts')
-      .select('*')
-      .eq('team_id', team.id)
-      .maybeSingle<QuizAttemptRow>();
-    if (fetchErr) throw new Error(fetchErr.message);
-    if (existing) return mapAttemptRow(existing);
-
-    const { data: inserted, error: insertErr } = await supabase
-      .from('quiz_attempts')
-      .insert({
-        team_id: team.id,
-        team_name: team.name,
-        category: lockedCategory,
-        score: 0,
-        manual_adjustment: 0,
-        total_questions: totalQuestions,
-        started_at: Date.now(),
-        submitted_at: null,
-        time_taken_sec: 0,
-        completed: false,
-        answers_snapshot: {},
-      })
-      .select()
-      .single<QuizAttemptRow>();
-    if (insertErr) {
-      const { data: retry } = await supabase
+    const client = supabase;
+    return withRetry(async () => {
+      const { data: existing, error: fetchErr } = await client
         .from('quiz_attempts')
         .select('*')
         .eq('team_id', team.id)
         .maybeSingle<QuizAttemptRow>();
-      if (retry) return mapAttemptRow(retry);
-      throw new Error(insertErr.message);
-    }
-    return mapAttemptRow(inserted);
+      if (fetchErr) throw new Error(fetchErr.message);
+
+      if (existing) {
+        const mapped = mapAttemptRow(existing);
+        if (!mapped.completed) {
+          const backup = loadQuizRecoveryBackup(team.id, mapped.id);
+          if (backup) {
+            const merged = { ...backup, ...mapped.answersSnapshot };
+            if (Object.keys(merged).length > Object.keys(mapped.answersSnapshot).length) {
+              mapped.answersSnapshot = merged;
+            }
+          }
+        }
+        return mapped;
+      }
+
+      const { data: inserted, error: insertErr } = await client
+        .from('quiz_attempts')
+        .insert({
+          team_id: team.id,
+          team_name: team.name,
+          category: lockedCategory,
+          score: 0,
+          manual_adjustment: 0,
+          total_questions: totalQuestions,
+          started_at: Date.now(),
+          submitted_at: null,
+          time_taken_sec: 0,
+          completed: false,
+          answers_snapshot: {},
+        })
+        .select()
+        .single<QuizAttemptRow>();
+
+      if (insertErr) {
+        const { data: retry } = await client
+          .from('quiz_attempts')
+          .select('*')
+          .eq('team_id', team.id)
+          .maybeSingle<QuizAttemptRow>();
+        if (retry) return mapAttemptRow(retry);
+        throw new Error(insertErr.message);
+      }
+
+      clearQuizRecoveryBackup(team.id);
+      return mapAttemptRow(inserted);
+    });
   }
 
   const attempts = readLocalAttempts();
@@ -192,12 +285,14 @@ export function subscribeTeamQuizAttempt(
     const client = supabase;
     let active = true;
     const fetchOne = async () => {
-      const { data } = await client
+      if (document.hidden) return;
+      const { data, error } = await client
         .from('quiz_attempts')
         .select('*')
         .eq('team_id', teamId)
         .maybeSingle<QuizAttemptRow>();
-      if (active) callback(data ? mapAttemptRow(data) : null);
+      if (!active || error) return;
+      callback(data ? mapAttemptRow(data) : null);
     };
     fetchOne();
 
@@ -206,13 +301,23 @@ export function subscribeTeamQuizAttempt(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'quiz_attempts', filter: `team_id=eq.${teamId}` },
-        () => {
-          fetchOne();
+        (payload) => {
+          if (!active) return;
+          if (payload.eventType === 'DELETE') {
+            clearQuizRecoveryBackup(teamId);
+            callback(null);
+            return;
+          }
+          const row = payload.new as QuizAttemptRow | undefined;
+          if (row && row.id) {
+            callback(mapAttemptRow(row));
+          }
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchOne, 4000);
+    // Gentle safety fallback poll (Realtime payload carries normal updates with 0 DB hits)
+    const pollId = window.setInterval(fetchOne, 20000);
 
     return () => {
       active = false;
@@ -234,6 +339,46 @@ export function subscribeTeamQuizAttempt(
   };
 }
 
+export async function syncQuizSnapshotToRemote(
+  attempt: QuizAttempt,
+  allQuestions: QuizQuestion[]
+): Promise<QuizAttempt> {
+  if (attempt.completed) return attempt;
+
+  const syncedScore = computeQuizScore(attempt.answersSnapshot, allQuestions);
+
+  if (isSupabaseConfigured && supabase) {
+    const client = supabase;
+    return withRetry(async () => {
+      const { error } = await client
+        .from('quiz_attempts')
+        .update({
+          answers_snapshot: attempt.answersSnapshot,
+          score: syncedScore,
+          total_questions: allQuestions.length,
+        })
+        .eq('id', attempt.id)
+        .eq('completed', false);
+      if (error) throw new Error(error.message);
+      return {
+        ...attempt,
+        score: syncedScore,
+        totalQuestions: allQuestions.length,
+      };
+    }, 3);
+  }
+
+  const attempts = readLocalAttempts();
+  const nextAttempt: QuizAttempt = {
+    ...attempt,
+    score: syncedScore,
+    totalQuestions: allQuestions.length,
+  };
+  attempts[attempt.id] = nextAttempt;
+  writeLocalAttempts(attempts);
+  return nextAttempt;
+}
+
 export async function saveQuizAnswer(
   attempt: QuizAttempt,
   question: QuizQuestion,
@@ -252,38 +397,19 @@ export async function saveQuizAnswer(
     points: isCorrect ? question.points || 100 : 0,
   };
 
-  const nextSnapshot: Record<string, QuizSnapshotValue> = {
-    ...attempt.answersSnapshot,
-    [question.id]: entry,
-  };
-  const nextScore = computeQuizScore(nextSnapshot, allQuestions);
-
-  if (isSupabaseConfigured && supabase) {
-    const { data: updatedRow, error: attErr } = await supabase
-      .from('quiz_attempts')
-      .update({
-        answers_snapshot: nextSnapshot,
-        score: nextScore,
-        total_questions: allQuestions.length,
-      })
-      .eq('id', attempt.id)
-      .eq('completed', false)
-      .select()
-      .single<QuizAttemptRow>();
-    if (attErr) throw new Error(attErr.message);
-    return mapAttemptRow(updatedRow);
-  }
-
-  const attempts = readLocalAttempts();
   const nextAttempt: QuizAttempt = {
     ...attempt,
-    answersSnapshot: nextSnapshot,
-    score: nextScore,
+    answersSnapshot: {
+      ...attempt.answersSnapshot,
+      [question.id]: entry,
+    },
+    score: 0,
     totalQuestions: allQuestions.length,
   };
-  attempts[attempt.id] = nextAttempt;
-  writeLocalAttempts(attempts);
-  return nextAttempt;
+  nextAttempt.score = computeQuizScore(nextAttempt.answersSnapshot, allQuestions);
+  saveQuizRecoveryBackup(nextAttempt);
+
+  return syncQuizSnapshotToRemote(nextAttempt, allQuestions);
 }
 
 export async function markQuestionNotAnswered(
@@ -302,38 +428,19 @@ export async function markQuestionNotAnswered(
     points: 0,
   };
 
-  const nextSnapshot: Record<string, QuizSnapshotValue> = {
-    ...attempt.answersSnapshot,
-    [question.id]: entry,
-  };
-  const nextScore = computeQuizScore(nextSnapshot, allQuestions);
-
-  if (isSupabaseConfigured && supabase) {
-    const { data: updatedRow, error } = await supabase
-      .from('quiz_attempts')
-      .update({
-        answers_snapshot: nextSnapshot,
-        score: nextScore,
-        total_questions: allQuestions.length,
-      })
-      .eq('id', attempt.id)
-      .eq('completed', false)
-      .select()
-      .single<QuizAttemptRow>();
-    if (error) throw new Error(error.message);
-    return mapAttemptRow(updatedRow);
-  }
-
-  const attempts = readLocalAttempts();
   const nextAttempt: QuizAttempt = {
     ...attempt,
-    answersSnapshot: nextSnapshot,
-    score: nextScore,
+    answersSnapshot: {
+      ...attempt.answersSnapshot,
+      [question.id]: entry,
+    },
+    score: 0,
     totalQuestions: allQuestions.length,
   };
-  attempts[attempt.id] = nextAttempt;
-  writeLocalAttempts(attempts);
-  return nextAttempt;
+  nextAttempt.score = computeQuizScore(nextAttempt.answersSnapshot, allQuestions);
+  saveQuizRecoveryBackup(nextAttempt);
+
+  return syncQuizSnapshotToRemote(nextAttempt, allQuestions);
 }
 
 export async function submitQuizAttempt(
@@ -348,20 +455,27 @@ export async function submitQuizAttempt(
   const safeTimeTaken = Math.max(0, Math.round(timeTakenSec));
 
   if (isSupabaseConfigured && supabase) {
-    const { data, error } = await supabase
-      .from('quiz_attempts')
-      .update({
-        score: finalScore,
-        total_questions: allQuestions.length,
-        submitted_at: submittedAt,
-        time_taken_sec: safeTimeTaken,
-        completed: true,
-      })
-      .eq('id', attempt.id)
-      .select()
-      .single<QuizAttemptRow>();
-    if (error) throw new Error(error.message);
-    return mapAttemptRow(data);
+    const client = supabase;
+    const finalized = await withRetry(async () => {
+      const { data, error } = await client
+        .from('quiz_attempts')
+        .update({
+          answers_snapshot: attempt.answersSnapshot,
+          score: finalScore,
+          total_questions: allQuestions.length,
+          submitted_at: submittedAt,
+          time_taken_sec: safeTimeTaken,
+          completed: true,
+        })
+        .eq('id', attempt.id)
+        .select()
+        .single<QuizAttemptRow>();
+      if (error) throw new Error(error.message);
+      return mapAttemptRow(data);
+    }, 3);
+
+    clearQuizRecoveryBackup(attempt.teamId);
+    return finalized;
   }
 
   const attempts = readLocalAttempts();
@@ -375,11 +489,12 @@ export async function submitQuizAttempt(
   };
   attempts[attempt.id] = finalized;
   writeLocalAttempts(attempts);
+  clearQuizRecoveryBackup(attempt.teamId);
   return finalized;
 }
 
 // ---------------------------------------------------------------------------
-// Admin Quiz Analytics & Controls
+// Admin Quiz Analytics & Controls (Zero-Query Realtime Patching)
 // ---------------------------------------------------------------------------
 
 export function subscribeAllQuizAttempts(
@@ -389,7 +504,11 @@ export function subscribeAllQuizAttempts(
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
+    let currentList: QuizAttempt[] = [];
+    let debounceTimer: number | null = null;
+
     const fetchAll = async () => {
+      if (document.hidden) return;
       let query = client
         .from('quiz_attempts')
         .select('*')
@@ -397,28 +516,65 @@ export function subscribeAllQuizAttempts(
       if (category) {
         query = query.eq('category', category);
       }
-      const { data } = await query;
-      if (active) {
-        callback(((data as QuizAttemptRow[] | null) ?? []).map(mapAttemptRow));
-      }
+      const { data, error } = await query;
+      if (!active || error) return;
+      currentList = ((data as QuizAttemptRow[] | null) ?? []).map(mapAttemptRow);
+      callback(currentList);
     };
     fetchAll();
 
+    // Update in-memory directly from Realtime payload (prevents 50-team fetchAll DB storm!)
     const channel = client
       .channel(`quiz-attempts-${category ?? 'all'}-${++quizSeq}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'quiz_attempts' },
-        () => {
-          fetchAll();
+        (payload) => {
+          if (!active) return;
+
+          if (payload.eventType === 'DELETE') {
+            const oldId = (payload.old as { id?: string } | undefined)?.id;
+            if (oldId) {
+              currentList = currentList.filter((a) => a.id !== oldId);
+              callback(currentList);
+            } else if (debounceTimer === null) {
+              debounceTimer = window.setTimeout(() => {
+                debounceTimer = null;
+                fetchAll();
+              }, 1200);
+            }
+            return;
+          }
+
+          const row = payload.new as QuizAttemptRow | undefined;
+          if (!row || !row.id) return;
+          const mapped = mapAttemptRow(row);
+
+          if (category && mapped.category !== category) {
+            currentList = currentList.filter((a) => a.id !== mapped.id);
+            callback(currentList);
+            return;
+          }
+
+          const idx = currentList.findIndex((a) => a.id === mapped.id);
+          if (idx >= 0) {
+            const next = [...currentList];
+            next[idx] = mapped;
+            currentList = next;
+          } else {
+            currentList = [mapped, ...currentList];
+          }
+          callback(currentList);
         }
       )
       .subscribe();
 
-    const pollId = window.setInterval(fetchAll, 4000);
+    // Light 20s reconciliation poll (skipped if tab is backgrounded)
+    const pollId = window.setInterval(fetchAll, 20000);
 
     return () => {
       active = false;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       window.clearInterval(pollId);
       client.removeChannel(channel);
     };
