@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from './supabase';
+import { subscribeSharedRoundSettingRows } from './eventService';
 import { ROUND3_CARD_COUNT } from '../data/round3Problems';
 import type { Round3Assignment, Round3Config, Round3Status, TeamDocument } from '../types/game';
 
@@ -116,46 +117,10 @@ function writeLocalAssignments(list: Round3Assignment[]): void {
 
 export function subscribeRound3Config(callback: (cfg: Round3Config) => void): () => void {
   if (isSupabaseConfigured && supabase) {
-    const client = supabase;
-    let active = true;
-    const fetchCfg = async () => {
-      if (document.hidden) return;
-      const { data, error } = await client
-        .from('round_settings')
-        .select('*')
-        .eq('id', ROUND3_CONFIG_ID)
-        .maybeSingle<RoundSettingRow>();
-      if (!active || error) return;
-      if (!data) {
-        callback(DEFAULT_ROUND3_CONFIG);
-      } else {
-        callback(mapConfigRow(data));
-      }
-    };
-    fetchCfg();
-
-    const channel = client
-      .channel(`round3-config-${++r3Seq}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'round_settings', filter: `id=eq.${ROUND3_CONFIG_ID}` },
-        (payload) => {
-          if (!active) return;
-          const row = payload.new as RoundSettingRow | undefined;
-          if (row && row.id) {
-            callback(mapConfigRow(row));
-          }
-        }
-      )
-      .subscribe();
-
-    const pollId = window.setInterval(fetchCfg, 20000);
-
-    return () => {
-      active = false;
-      window.clearInterval(pollId);
-      client.removeChannel(channel);
-    };
+    return subscribeSharedRoundSettingRows((rows) => {
+      const found = rows.find((r) => r.id === ROUND3_CONFIG_ID);
+      callback(found ? mapConfigRow(found) : DEFAULT_ROUND3_CONFIG);
+    });
   }
 
   const emit = () => callback(readLocalConfig());

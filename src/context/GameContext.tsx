@@ -109,23 +109,36 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let mounted = true;
+    const fallbackTimer = window.setTimeout(() => {
+      if (mounted) setLoading(false);
+    }, 3500);
+
     const unsubAuth = subscribeAuthUser(async (user) => {
       if (!mounted) return;
-      if (user && user.isAnonymous) {
-        setActiveTeamId(user.id);
-      } else {
-        const stored = getStoredTeamId();
-        if (stored) {
-          const found = await loadTeamById(stored);
-          if (mounted && found) {
-            setActiveTeamId(found.id);
+      try {
+        if (user && user.isAnonymous) {
+          setActiveTeamId(user.id);
+        } else {
+          const stored = getStoredTeamId();
+          if (stored) {
+            const found = await loadTeamById(stored);
+            if (mounted && found) {
+              setActiveTeamId(found.id);
+            }
           }
         }
+      } catch {
+        // Keep app interactive even if initial Supabase team lookup fails/times out
+      } finally {
+        if (mounted) {
+          window.clearTimeout(fallbackTimer);
+          setLoading(false);
+        }
       }
-      if (mounted) setLoading(false);
     });
     return () => {
       mounted = false;
+      window.clearTimeout(fallbackTimer);
       unsubAuth();
     };
   }, []);
