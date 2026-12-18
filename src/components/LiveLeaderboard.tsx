@@ -12,9 +12,12 @@ export const LiveLeaderboard: React.FC<LiveLeaderboardProps> = ({ currentTeamId 
   const [teams, setTeams] = useState<TeamDocument[]>([]);
 
   useEffect(() => {
-    const unsub = subscribeAllTeams((list) => {
-      setTeams(list);
-    });
+    const unsub = subscribeAllTeams(
+      (list) => {
+        setTeams(list);
+      },
+      { realtime: false }
+    );
     return () => unsub();
   }, []);
 

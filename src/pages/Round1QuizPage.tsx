@@ -25,7 +25,6 @@ import {
   getOrCreateQuizAttempt,
   saveQuizRecoveryBackup,
   submitQuizAttempt,
-  subscribeTeamQuizAttempt,
   syncQuizSnapshotToRemote,
 } from '../services/quizService';
 import type {
@@ -170,52 +169,36 @@ export const Round1QuizPage: React.FC = () => {
     }
   }, [loading, team, r1Status, isCategoryLocked, attempt?.completed, navigate]);
 
-  // Subscribe / initialize team's single QuizAttempt in Supabase (depends ONLY on primitive teamId, never team object!)
+  // Initialize / resume team's single QuizAttempt in Supabase (zero extra team Realtime channel!)
   useEffect(() => {
-    if (!teamId || !category) return;
-    const unsubAttempt = subscribeTeamQuizAttempt(teamId, (incoming) => {
-      if (!incoming) return;
-      const local = latestAttemptRef.current;
-      // Never let a lagging server snapshot overwrite newer optimistic answers unless completed
-      if (
-        local &&
-        !incoming.completed &&
-        Object.keys(local.answersSnapshot).length > Object.keys(incoming.answersSnapshot).length
-      ) {
-        return;
-      }
-      setAttempt(incoming);
-      latestAttemptRef.current = incoming;
-    });
+    if (!teamId || !category || !team) return;
+    if (!isActive && !isEnded) return;
+    if (questions.length === 0) return;
 
-    if (isActive && questions.length > 0 && team) {
-      setAttemptInitLoading(true);
-      setError(null);
-      getOrCreateQuizAttempt(team, questions.length, category)
-        .then((att) => {
-          if (!mountedRef.current) return;
-          const local = latestAttemptRef.current;
-          const merged =
-            local &&
-            !att.completed &&
-            Object.keys(local.answersSnapshot).length > Object.keys(att.answersSnapshot).length
-              ? local
-              : att;
-          setAttempt(merged);
-          latestAttemptRef.current = merged;
-        })
-        .catch((err) => {
-          if (!mountedRef.current) return;
-          setError(err instanceof Error ? err.message : 'Unable to initialize quiz session.');
-        })
-        .finally(() => {
-          if (mountedRef.current) setAttemptInitLoading(false);
-        });
-    }
-
-    return () => unsubAttempt();
+    setAttemptInitLoading(true);
+    setError(null);
+    getOrCreateQuizAttempt(team, questions.length, category)
+      .then((att) => {
+        if (!mountedRef.current) return;
+        const local = latestAttemptRef.current;
+        const merged =
+          local &&
+          !att.completed &&
+          Object.keys(local.answersSnapshot).length > Object.keys(att.answersSnapshot).length
+            ? local
+            : att;
+        setAttempt(merged);
+        latestAttemptRef.current = merged;
+      })
+      .catch((err) => {
+        if (!mountedRef.current) return;
+        setError(err instanceof Error ? err.message : 'Unable to initialize quiz session.');
+      })
+      .finally(() => {
+        if (mountedRef.current) setAttemptInitLoading(false);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [teamId, teamName, category, isActive, questions.length, initRetryNonce]);
+  }, [teamId, teamName, category, isActive, isEnded, questions.length, initRetryNonce]);
 
   // On initial load / refresh, jump directly to first unvisited question (no backtracking / no skipping)
   useEffect(() => {

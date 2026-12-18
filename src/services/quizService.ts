@@ -499,8 +499,10 @@ export async function submitQuizAttempt(
 
 export function subscribeAllQuizAttempts(
   callback: (attempts: QuizAttempt[]) => void,
-  category?: QuizCategory
+  category?: QuizCategory,
+  options?: { realtime?: boolean }
 ): () => void {
+  const enableRealtime = options?.realtime ?? true;
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
@@ -508,7 +510,7 @@ export function subscribeAllQuizAttempts(
     let debounceTimer: number | null = null;
 
     const fetchAll = async () => {
-      if (document.hidden) return;
+      if (document.hidden && currentList.length > 0) return;
       let query = client
         .from('quiz_attempts')
         .select('*')
@@ -523,60 +525,62 @@ export function subscribeAllQuizAttempts(
     };
     fetchAll();
 
-    // Update in-memory directly from Realtime payload (prevents 50-team fetchAll DB storm!)
-    const channel = client
-      .channel(`quiz-attempts-${category ?? 'all'}-${++quizSeq}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'quiz_attempts' },
-        (payload) => {
-          if (!active) return;
+    const channel = enableRealtime
+      ? client
+          .channel(`quiz-attempts-${category ?? 'all'}-${++quizSeq}`)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'quiz_attempts' },
+            (payload) => {
+              if (!active) return;
 
-          if (payload.eventType === 'DELETE') {
-            const oldId = (payload.old as { id?: string } | undefined)?.id;
-            if (oldId) {
-              currentList = currentList.filter((a) => a.id !== oldId);
+              if (payload.eventType === 'DELETE') {
+                const oldId = (payload.old as { id?: string } | undefined)?.id;
+                if (oldId) {
+                  currentList = currentList.filter((a) => a.id !== oldId);
+                  callback(currentList);
+                } else if (debounceTimer === null) {
+                  debounceTimer = window.setTimeout(() => {
+                    debounceTimer = null;
+                    fetchAll();
+                  }, 1200);
+                }
+                return;
+              }
+
+              const row = payload.new as QuizAttemptRow | undefined;
+              if (!row || !row.id) return;
+              const mapped = mapAttemptRow(row);
+
+              if (category && mapped.category !== category) {
+                currentList = currentList.filter((a) => a.id !== mapped.id);
+                callback(currentList);
+                return;
+              }
+
+              const idx = currentList.findIndex((a) => a.id === mapped.id);
+              if (idx >= 0) {
+                const next = [...currentList];
+                next[idx] = mapped;
+                currentList = next;
+              } else {
+                currentList = [mapped, ...currentList];
+              }
               callback(currentList);
-            } else if (debounceTimer === null) {
-              debounceTimer = window.setTimeout(() => {
-                debounceTimer = null;
-                fetchAll();
-              }, 1200);
             }
-            return;
-          }
+          )
+          .subscribe()
+      : null;
 
-          const row = payload.new as QuizAttemptRow | undefined;
-          if (!row || !row.id) return;
-          const mapped = mapAttemptRow(row);
-
-          if (category && mapped.category !== category) {
-            currentList = currentList.filter((a) => a.id !== mapped.id);
-            callback(currentList);
-            return;
-          }
-
-          const idx = currentList.findIndex((a) => a.id === mapped.id);
-          if (idx >= 0) {
-            const next = [...currentList];
-            next[idx] = mapped;
-            currentList = next;
-          } else {
-            currentList = [mapped, ...currentList];
-          }
-          callback(currentList);
-        }
-      )
-      .subscribe();
-
-    // Light 20s reconciliation poll (skipped if tab is backgrounded)
-    const pollId = window.setInterval(fetchAll, 20000);
+    // Jittered fallback poll avoids 50-laptop synchronized bursts and eliminates RLS fan-out on participant views
+    const pollMs = enableRealtime ? 25000 : 15000 + Math.floor(Math.random() * 4000);
+    const pollId = window.setInterval(fetchAll, pollMs);
 
     return () => {
       active = false;
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       window.clearInterval(pollId);
-      client.removeChannel(channel);
+      if (channel) client.removeChannel(channel);
     };
   }
 

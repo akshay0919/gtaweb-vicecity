@@ -25,9 +25,13 @@ export const Round1Leaderboard: React.FC<Round1LeaderboardProps> = ({
   const [attempts, setAttempts] = useState<QuizAttempt[]>([]);
 
   useEffect(() => {
-    const unsub = subscribeAllQuizAttempts((list) => {
-      setAttempts(list);
-    }, category);
+    const unsub = subscribeAllQuizAttempts(
+      (list) => {
+        setAttempts(list);
+      },
+      category,
+      { realtime: false }
+    );
     return () => unsub();
   }, [category]);
 

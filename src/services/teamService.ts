@@ -470,7 +470,11 @@ export function loadMissionDraft<T>(teamId: string, missionId: MissionId): T | n
 }
 
 // Admin & Leaderboard operations
-export function subscribeAllTeams(callback: (teams: TeamDocument[]) => void): () => void {
+export function subscribeAllTeams(
+  callback: (teams: TeamDocument[]) => void,
+  options?: { realtime?: boolean }
+): () => void {
+  const enableRealtime = options?.realtime ?? true;
   if (isSupabaseConfigured && supabase) {
     const client = supabase;
     let active = true;
@@ -478,7 +482,7 @@ export function subscribeAllTeams(callback: (teams: TeamDocument[]) => void): ()
     let debounceTimer: number | null = null;
 
     const fetchAll = async () => {
-      if (document.hidden) return;
+      if (document.hidden && currentTeams.length > 0) return;
       const { data, error } = await client
         .from('teams')
         .select('*')
@@ -490,49 +494,52 @@ export function subscribeAllTeams(callback: (teams: TeamDocument[]) => void): ()
     };
     fetchAll();
 
-    const channel = client
-      .channel(`teams-leaderboard-${++realtimeSeq}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'teams' },
-        (payload) => {
-          if (!active) return;
-          if (payload.eventType === 'DELETE') {
-            const oldId = (payload.old as { id?: string } | undefined)?.id;
-            if (oldId) {
-              currentTeams = currentTeams.filter((t) => t.id !== oldId);
+    const channel = enableRealtime
+      ? client
+          .channel(`teams-leaderboard-${++realtimeSeq}`)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'teams' },
+            (payload) => {
+              if (!active) return;
+              if (payload.eventType === 'DELETE') {
+                const oldId = (payload.old as { id?: string } | undefined)?.id;
+                if (oldId) {
+                  currentTeams = currentTeams.filter((t) => t.id !== oldId);
+                  callback(currentTeams);
+                } else if (debounceTimer === null) {
+                  debounceTimer = window.setTimeout(() => {
+                    debounceTimer = null;
+                    fetchAll();
+                  }, 1200);
+                }
+                return;
+              }
+              const row = payload.new as TeamRow | undefined;
+              if (!row || !row.id) return;
+              const mapped = mapTeamRow(row);
+              const idx = currentTeams.findIndex((t) => t.id === mapped.id);
+              if (idx >= 0) {
+                const next = [...currentTeams];
+                next[idx] = mapped;
+                currentTeams = next;
+              } else {
+                currentTeams = [mapped, ...currentTeams];
+              }
               callback(currentTeams);
-            } else if (debounceTimer === null) {
-              debounceTimer = window.setTimeout(() => {
-                debounceTimer = null;
-                fetchAll();
-              }, 1200);
             }
-            return;
-          }
-          const row = payload.new as TeamRow | undefined;
-          if (!row || !row.id) return;
-          const mapped = mapTeamRow(row);
-          const idx = currentTeams.findIndex((t) => t.id === mapped.id);
-          if (idx >= 0) {
-            const next = [...currentTeams];
-            next[idx] = mapped;
-            currentTeams = next;
-          } else {
-            currentTeams = [mapped, ...currentTeams];
-          }
-          callback(currentTeams);
-        }
-      )
-      .subscribe();
+          )
+          .subscribe()
+      : null;
 
-    const pollId = window.setInterval(fetchAll, 20000);
+    const pollMs = enableRealtime ? 25000 : 15000 + Math.floor(Math.random() * 4000);
+    const pollId = window.setInterval(fetchAll, pollMs);
 
     return () => {
       active = false;
       if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       window.clearInterval(pollId);
-      client.removeChannel(channel);
+      if (channel) client.removeChannel(channel);
     };
   }
 

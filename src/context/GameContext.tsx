@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   HEIST_DURATION_MS,
   type EventConfig,
@@ -28,7 +28,6 @@ import {
   setTeamQuizCategory,
   submitFinalHeist as submitFinalHeistService,
   subscribeAuthUser,
-  subscribeEventConfig,
   subscribeTeam,
 } from '../services/teamService';
 import {
@@ -68,11 +67,6 @@ const GameContext = createContext<GameContextValue | null>(null);
 
 export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [team, setTeam] = useState<TeamDocument | null>(null);
-  const [eventConfig, setEventConfig] = useState<EventConfig>({
-    status: 'waiting',
-    startedAt: null,
-    durationMs: HEIST_DURATION_MS,
-  });
   const [globalEventState, setGlobalEventState] = useState<GlobalEventState>(
     DEFAULT_GLOBAL_EVENT_STATE
   );
@@ -89,8 +83,34 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [activeTeamId, setActiveTeamId] = useState<string | null>(() => getStoredTeamId());
-  const prevEventStatusRef = useRef<EventConfig['status']>('waiting');
+  const prevR2StatusRef = useRef<RoundTimer['status']>('idle');
   const prevMissionsDoneRef = useRef<number | null>(null);
+
+  const eventConfig: EventConfig = useMemo(() => {
+    const r2 = roundTimers.round2;
+    const status: EventConfig['status'] =
+      r2.status === 'running'
+        ? 'running'
+        : r2.status === 'paused'
+          ? 'paused'
+          : r2.status === 'ended' || globalEventState.round2Status === 'ended'
+            ? 'ended'
+            : globalEventState.round2Status === 'active'
+              ? 'running'
+              : 'waiting';
+    return {
+      status,
+      startedAt: r2.startedAt ?? globalEventState.round2StartedAt,
+      durationMs:
+        r2.configuredDuration > 0
+          ? r2.configuredDuration * 1000
+          : globalEventState.round2DurationMs || HEIST_DURATION_MS,
+      pausedRemainingMs:
+        r2.status === 'paused'
+          ? r2.remainingTime * 1000
+          : globalEventState.round2PausedRemainingMs ?? null,
+    };
+  }, [roundTimers.round2, globalEventState]);
 
   // Unlock Web Audio context on first user gesture
   useEffect(() => {
@@ -144,13 +164,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
-    const unsubEvent = subscribeEventConfig((cfg) => {
-      if (prevEventStatusRef.current === 'waiting' && cfg.status === 'running') {
-        soundEngine.playMissionStart();
-      }
-      prevEventStatusRef.current = cfg.status;
-      setEventConfig(cfg);
-    });
     const unsubGlobal = subscribeGlobalEventState((state) => {
       setGlobalEventState(state);
     });
@@ -158,6 +171,10 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRoundSettings(settings);
     });
     const unsubTimers = subscribeRoundTimers((timers) => {
+      if (prevR2StatusRef.current === 'idle' && timers.round2.status === 'running') {
+        soundEngine.playMissionStart();
+      }
+      prevR2StatusRef.current = timers.round2.status;
       setRoundTimers(timers);
     });
     const unsubCategories = subscribeRound1CategoryStatuses((statuses) => {
@@ -167,7 +184,6 @@ export const GameProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRound3Config(cfg);
     });
     return () => {
-      unsubEvent();
       unsubGlobal();
       unsubSettings();
       unsubTimers();
